@@ -14,7 +14,9 @@ import org.junit.Test
 class ApiLiveTest {
 
     private fun setup() {
-        Api.configure("http://10.0.2.2:3000", null)
+        // On the host JVM (unit tests) localhost; on the emulator 10.0.2.2 maps to the host.
+        val base = System.getenv("OPENRIDE_API_BASE") ?: "http://localhost:3000"
+        Api.configure(base, null)
     }
 
     @Test

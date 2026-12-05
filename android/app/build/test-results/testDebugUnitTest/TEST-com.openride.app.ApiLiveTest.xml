@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.openride.app.ApiLiveTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-05T20:53:45" hostname="c-6b146614-1463cd94-aeed6b044fff" time="0.229">
+  <properties/>
+  <testcase name="healthAndOtpFlow" classname="com.openride.app.ApiLiveTest" time="0.142"/>
+  <testcase name="wrongOtpRejected" classname="com.openride.app.ApiLiveTest" time="0.007"/>
+  <testcase name="estimateAndRideLifecycle" classname="com.openride.app.ApiLiveTest" time="0.06"/>
+  <testcase name="placesCrud" classname="com.openride.app.ApiLiveTest" time="0.016"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
