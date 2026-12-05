@@ -1,2 +1,10 @@
-skills/
 node_modules/
+db/
+*.log
+dist/
+.env
+.DS_Store
+local.properties
+*.jks
+*.keystore
+
