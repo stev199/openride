@@ -56,7 +56,18 @@ jobs:
           script: |
             adb reverse tcp:3000 tcp:3000 || true
             curl -sf http://10.0.2.2:3000/api/health || curl -sf http://localhost:3000/api/health
-            cd android && ./gradlew connectedDebugAndroidTest --stacktrace
+            cd android && ./gradlew connectedDebugAndroidTest --stacktrace || (adb exec-out screencap -p > /tmp/fail-screen.png && exit 1)
+            adb exec-out screencap -p > /tmp/success-screen.png || true
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-screenshots
+          path: |
+            /tmp/fail-screen.png
+            /tmp/success-screen.png
+          if-no-files-found: ignore
 
       - name: Emulator logs on failure
         if: failure()

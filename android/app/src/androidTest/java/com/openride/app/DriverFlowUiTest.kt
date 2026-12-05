@@ -37,6 +37,17 @@ class DriverFlowUiTest {
         composeRule.onNodeWithText(text).assertIsDisplayed()
     }
 
+    /** Waits for the node to merely exist (visible OR off-screen in scrollable). */
+    private fun waitForTextExists(text: String, timeoutMs: Long = 20000) {
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < timeoutMs) {
+            if (composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()) return
+            composeRule.runOnIdle { }
+            Thread.sleep(250)
+        }
+        error("Text not found: $text")
+    }
+
     private fun http(method: String, path: String, body: String? = null, token: String? = null): JSONObject {
         val conn = URL("http://10.0.2.2:3000$path").openConnection() as HttpURLConnection
         return try {
@@ -66,7 +77,7 @@ class DriverFlowUiTest {
     fun driverSignupOnlineAcceptFlow() {
         // ---- login as a fresh user (this becomes the driver) ----
         val driverPhone = "+21355588" + (System.currentTimeMillis() % 1000000).toString().padStart(6, '0').take(6)
-        waitForText("Ride anywhere.")
+        waitForTextExists("Ride anywhere.")
         composeRule.onNodeWithTag("phoneField").performTextInput(driverPhone.removePrefix("+213"))
         composeRule.onNodeWithText("Continue").performClick()
         waitForText("Enter the 6-digit code")

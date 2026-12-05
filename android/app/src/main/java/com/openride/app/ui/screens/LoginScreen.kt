@@ -36,9 +36,9 @@ fun LoginScreen(vm: AppViewModel, onLoggedIn: () -> Unit) {
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.Top,
     ) {
-        Spacer(Modifier.height(48.dp))
+        Spacer(Modifier.height(64.dp))
         Text("Ride anywhere.", fontFamily = Manrope, style = MonoType.display, modifier = Modifier.testTag("hero"))
         Text("Even offline.", fontFamily = Manrope, style = MonoType.display, color = Muted)
         Spacer(Modifier.height(12.dp))
