@@ -1,18 +1,14 @@
 package com.openride.app.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.openride.app.AppViewModel
 import com.openride.app.data.Place
@@ -35,29 +31,33 @@ fun SearchScreen(vm: AppViewModel, onBack: () -> Unit, onSelected: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var tab by remember { mutableStateOf("All") }
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
-    val saved = vm.places.filter { it.kind == "saved" }
+    val saved = remember(vm.places) { vm.places.filter { it.kind == "saved" } }
 
-    // default: pickup = Home
+    // On entry: default pickup = Home (or current location), load POI results
     LaunchedEffect(Unit) {
         if (Trip.pickup == null) {
-            Trip.pickup = vm.places.firstOrNull { it.label == "Home" } ?: Place(0, null, "Current location", "Algiers", 36.7538, 3.0588)
+            Trip.pickup = vm.places.firstOrNull { it.label == "Home" }
+                ?: Place(0, null, "Current location", "Algiers centre", 36.7538, 3.0588)
         }
-        results = vm.places
+        if (results.isEmpty()) {
+            vm.searchPlaces("") { results = it }
+        }
     }
 
     LaunchedEffect(query) {
         if (query.isBlank()) {
-            results = vm.places
+            vm.searchPlaces("") { results = it }
         } else {
             vm.searchPlaces(query) { results = it }
         }
     }
 
+    val savedLabels = saved.map { it.label }.toSet()
     val shown = when (tab) {
         "Saved" -> results.filter { it.kind == "saved" }
-        "Recent" -> results.filter { it.kind == "poi" || it.kind == "recent" }.take(6)
-        "Visited" -> results.filter { it.kind == "poi" }
-        else -> results
+        "Recent" -> results.filter { it.kind != "saved" }.take(6)
+        "Visited" -> results.filter { it.kind != "saved" }
+        else -> results.filter { it.label !in savedLabels }
     }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
@@ -90,10 +90,8 @@ fun SearchScreen(vm: AppViewModel, onBack: () -> Unit, onSelected: () -> Unit) {
         Spacer(Modifier.height(8.dp))
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (query.isBlank() && tab != "Recent") {
-                item {
-                    SectionHeader("SAVED")
-                }
+            if (tab == "All" && saved.isNotEmpty()) {
+                item { SectionHeader("SAVED") }
                 items(saved, key = { "s${it.id}" }) { p ->
                     PlaceRow(p) { select(vm, p, onSelected) }
                 }
@@ -130,7 +128,7 @@ private fun PlaceRow(p: Place, onClick: () -> Unit) {
                     style = MonoType.caption,
                 )
                 if (p.kind == "saved") {
-                    Text(p.visits.let { "" } + if (p.minutes != null) "★" else "", fontFamily = Manrope, style = MonoType.caption, color = Muted)
+                    Text("★", fontFamily = Manrope, style = MonoType.caption, color = Muted)
                 }
             }
         }

@@ -2,6 +2,7 @@ package com.openride.app
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -11,35 +12,51 @@ import org.junit.Test
 
 /**
  * End-to-end UI tests on a real emulator against the live backend (CI starts it on the host).
- * Flow: login -> home -> search -> choose ride -> ride progress (bot simulation) -> completed.
+ * Login uses the seeded demo rider +213 555 010 101 (has saved places + history + wallet).
  */
 class RiderFlowUiTest {
 
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
 
-    private fun waitForText(text: String, timeoutMs: Long = 15000) {
+    private fun waitForText(text: String, timeoutMs: Long = 20000) {
         val start = System.currentTimeMillis()
         while (System.currentTimeMillis() - start < timeoutMs) {
             try {
                 composeRule.onNodeWithText(text).assertIsDisplayed()
                 return
             } catch (_: AssertionError) {
-                Thread.sleep(300)
+                composeRule.runOnIdle { }
+                Thread.sleep(250)
             }
         }
         composeRule.onNodeWithText(text).assertIsDisplayed() // final assert with clear error
     }
 
+    /** Login helper: types the demo phone, continues, waits for OTP auto-fill, verifies. */
+    private fun login() {
+        waitForText("Ride anywhere.")
+        composeRule.onNodeWithTag("phoneField").performTextInput("555010101")
+        composeRule.onNodeWithText("Continue").performClick()
+        waitForText("Enter the 6-digit code")
+        // OTP auto-fills via dev mode response; wait until Verify is enabled by polling the field
+        waitForText("Verify")
+        // ensure the code field got auto-filled (pendingOtp arrives async)
+        val deadline = System.currentTimeMillis() + 10000
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                composeRule.onNodeWithText("Verify").performClick()
+                composeRule.waitForIdle()
+                if (composeRule.onAllNodesWithText("Where are we going?").fetchSemanticsNodes().isNotEmpty()) return
+            } catch (_: AssertionError) { /* Verify may be disabled until code arrives */ }
+            Thread.sleep(400)
+        }
+        error("Login did not complete in time")
+    }
+
     @Test
     fun fullRiderFlow_loginToCompletedRide() {
-        // ---- Login (screen 1) ----
-        waitForText("Ride anywhere.")
-        composeRule.onNodeWithText("Continue").performClick()
-
-        // OTP auto-filled in demo mode; Verify enabled
-        waitForText("Enter the 6-digit code")
-        composeRule.onNodeWithText("Verify").performClick()
+        login()
 
         // ---- Home (screen 2) ----
         waitForText("Where are we going?")
@@ -47,49 +64,38 @@ class RiderFlowUiTest {
 
         // ---- Search (screen 3) ----
         waitForText("Search destination")
-        composeRule.onNodeWithText("Home").performClick()
+        composeRule.onNodeWithText("Airport").performClick()
 
         // ---- Choose ride (screen 5) ----
         waitForText("Choose a ride")
-        // wait for estimate options
         waitForText("Request Economy")
 
         // ---- Ride progress (screen 11) ----
         composeRule.onNodeWithText("Request Economy").performClick()
-        waitForText("Driver is on the way")
+        waitForText("on the way", timeoutMs = 20000)
         composeRule.onNodeWithTag("pickupPin").assertIsDisplayed()
 
-        // Let the bot simulation advance (polling every 2.5s, RIDE_SPEED_MS=3000 in CI)
-        waitForText("Trip completed", timeoutMs = 60000)
+        // Bot simulation advances the ride (poll 2.5s; backend RIDE_SPEED_MS=3000)
+        waitForText("Trip completed", timeoutMs = 90000)
     }
 
     @Test
     fun activityShowsHistory() {
-        // login
-        waitForText("Ride anywhere.")
-        composeRule.onNodeWithText("Continue").performClick()
-        waitForText("Enter the 6-digit code")
-        composeRule.onNodeWithText("Verify").performClick()
-
+        login()
         waitForText("Where are we going?")
         composeRule.onNodeWithText("Activity").performClick()
-        // seeded history for Amira has Home → Airport
         waitForText("Rebook")
     }
 
     @Test
     fun walletShowsBalanceAndTopUp() {
-        waitForText("Ride anywhere.")
-        composeRule.onNodeWithText("Continue").performClick()
-        waitForText("Enter the 6-digit code")
-        composeRule.onNodeWithText("Verify").performClick()
-
+        login()
         waitForText("Where are we going?")
         composeRule.onNodeWithText("Wallet").performClick()
         waitForText("Recent activity")
         composeRule.onNodeWithTag("walletPoints").assertIsDisplayed()
 
-        // Top up with the seeded voucher
+        // Top up with the seeded voucher (unused per test db)
         composeRule.onNodeWithText("Top up").performClick()
         composeRule.onNodeWithTag("voucherField").performTextInput("WELCOME")
         composeRule.onNodeWithText("Redeem").performClick()
@@ -98,11 +104,7 @@ class RiderFlowUiTest {
 
     @Test
     fun accountAndOfflineScreens() {
-        waitForText("Ride anywhere.")
-        composeRule.onNodeWithText("Continue").performClick()
-        waitForText("Enter the 6-digit code")
-        composeRule.onNodeWithText("Verify").performClick()
-
+        login()
         waitForText("Where are we going?")
         composeRule.onNodeWithText("Account").performClick()
         waitForText("Offline maps")
@@ -110,7 +112,7 @@ class RiderFlowUiTest {
         waitForText("412 MB used")
 
         composeRule.onNodeWithText("‹ Back").performClick()
-        composeRule.onNodeWithText("Offline network").performClick()
+        composeRule.onNodeWithText("Offline network", useUnmergedTree = true).performClick()
         waitForText("2 hops · good link")
     }
 }

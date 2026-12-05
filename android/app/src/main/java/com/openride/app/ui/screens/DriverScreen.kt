@@ -39,8 +39,8 @@ fun DriverScreen(vm: AppViewModel, onBack: () -> Unit) {
     var plate by remember { mutableStateOf("") }
     var carColor by remember { mutableStateOf("") }
 
-    // check driver status
-    LaunchedEffect(Unit) {
+    // check driver status (also re-check whenever the VM says driver mode just got enabled)
+    LaunchedEffect(vm.isDriverMode) {
         try {
             withContext(Dispatchers.IO) { Api.driverMe() }
             isDriver = true

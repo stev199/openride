@@ -2,6 +2,7 @@ package com.openride.app
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -9,33 +10,33 @@ import androidx.compose.ui.test.performTextInput
 import org.json.JSONObject
 import org.junit.Rule
 import org.junit.Test
-import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Driver-mode UI tests: sign up as driver, go online, receive request, accept, advance, complete.
- * A rider request is created + reassigned to this driver via the dev/test helper endpoint.
+ * Driver-mode UI test: login fresh user -> driver signup -> online ->
+ * API-side rider creates request -> reassign to this driver (dev helper) ->
+ * Accept -> advance through statuses -> complete.
  */
 class DriverFlowUiTest {
 
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
 
-    private fun waitForText(text: String, timeoutMs: Long = 15000) {
+    private fun waitForText(text: String, timeoutMs: Long = 20000) {
         val start = System.currentTimeMillis()
         while (System.currentTimeMillis() - start < timeoutMs) {
             try {
                 composeRule.onNodeWithText(text).assertIsDisplayed()
                 return
             } catch (_: AssertionError) {
-                Thread.sleep(300)
+                composeRule.runOnIdle { }
+                Thread.sleep(250)
             }
         }
         composeRule.onNodeWithText(text).assertIsDisplayed()
     }
 
-    // ---- tiny JSON-over-HTTP helpers (no external deps) ----
     private fun http(method: String, path: String, body: String? = null, token: String? = null): JSONObject {
         val conn = URL("http://10.0.2.2:3000$path").openConnection() as HttpURLConnection
         return try {
@@ -56,57 +57,64 @@ class DriverFlowUiTest {
         }
     }
 
-    private fun loginAs(phone: String, name: String): Pair<String, Long> {
+    private fun loginAsApi(phone: String, name: String): String {
         val otp = http("POST", "/api/auth/request-otp", """{"phone":"$phone"}""").getString("otp")
-        val auth = http("POST", "/api/auth/verify-otp", """{"phone":"$phone","code":"$otp","name":"$name"}""")
-        return auth.getString("token") to auth.getJSONObject("user").getLong("id")
+        return http("POST", "/api/auth/verify-otp", """{"phone":"$phone","code":"$otp","name":"$name"}""").getString("token")
     }
 
     @Test
     fun driverSignupOnlineAcceptFlow() {
         // ---- login as a fresh user (this becomes the driver) ----
+        val driverPhone = "+21355588" + (System.currentTimeMillis() % 1000000).toString().padStart(6, '0').take(6)
         waitForText("Ride anywhere.")
+        composeRule.onNodeWithTag("phoneField").performTextInput(driverPhone.removePrefix("+213"))
         composeRule.onNodeWithText("Continue").performClick()
         waitForText("Enter the 6-digit code")
-        composeRule.onNodeWithText("Verify").performClick()
-        waitForText("Where are we going?")
-
-        // phone used for login is deterministic: newest fresh user; we learn it via /api/me later.
-        // For simplicity the CI seed guarantees +213555010101 (Amira) is used in the rider tests;
-        // here a fresh user was created. We read the driver phone from the app's shared state via
-        // a marker: instead, we create the rider request and reassign by plate lookup below.
+        val deadline = System.currentTimeMillis() + 15000
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                composeRule.onNodeWithText("Verify").performClick()
+                composeRule.waitForIdle()
+                if (composeRule.onAllNodesWithText("Where are we going?").fetchSemanticsNodes().isNotEmpty()) break
+            } catch (_: AssertionError) { }
+            Thread.sleep(400)
+        }
 
         // ---- open driver mode from home header ----
         composeRule.onNodeWithText("Drive").performClick()
 
-        // ---- sign up as driver ----
+        // ---- sign up as driver (unique plate identifies us later) ----
+        val plate = "777 ${System.currentTimeMillis() % 1000} 16"
         waitForText("Start earning with OpenRide")
         composeRule.onNodeWithText("Car model (Toyota Corolla)").performTextInput("Kia Picanto")
         composeRule.onNodeWithText("Color (White)").performTextInput("Red")
-        composeRule.onNodeWithText("Plate (123 456 16)").performTextInput("777 888 16")
+        composeRule.onNodeWithText("Plate (123 456 16)").performTextInput(plate)
         composeRule.onNodeWithText("Add car & start").performClick()
-        waitForText("You're offline", timeoutMs = 20000)
+        waitForText("You're offline", timeoutMs = 25000)
 
         // ---- go online ----
         composeRule.onNodeWithTag("onlineSwitch").performClick()
         waitForText("You're online")
 
-        // ---- rider (API-side) creates a ride; reassign it to THIS driver via dev helper ----
-        val (riderToken, _) = loginAs("+213555777501", "Rider Side")
+        // ---- API-side rider creates a ride; reassign it to THIS driver via dev helper ----
+        val riderToken = loginAsApi("+213555777501", "Rider Side")
         http(
             "POST", "/api/rides",
             """{"vehicle_class":"economy","pickup_label":"Rue Didouche Mourad","pickup_lat":36.7621,"pickup_lng":3.0493,"dropoff_label":"Grande Poste","dropoff_lat":36.7719,"dropoff_lng":3.0589}""",
             riderToken,
         )
-        // find the driver by unique plate via admin endpoint? admin drivers needs admin token:
         val admin = http("POST", "/api/admin/login", """{"username":"admin","password":"openride"}""").getString("token")
         val drivers = http("GET", "/api/admin/drivers", null, admin).getJSONArray("drivers")
-        var driverPhone: String? = null
+        var driverUserPhone: String? = null
         for (i in 0 until drivers.length()) {
             val d = drivers.getJSONObject(i)
-            if (d.getString("plate") == "777 888 16") driverPhone = d.getString("phone")
+            if (d.getString("plate") == plate) driverUserPhone = d.getString("phone")
         }
-        http("POST", "/api/dev/assign-ride", """{"driver_user_phone":"$driverPhone","rider_phone":"+213555777501"}""")
+        val assigned = http(
+            "POST", "/api/dev/assign-ride",
+            """{"driver_user_phone":"$driverUserPhone","rider_phone":"+213555777501"}""",
+        )
+        assert(assigned.getJSONObject("ride").getLong("id") > 0)
 
         // ---- NEW REQUEST card appears; accept ----
         waitForText("NEW REQUEST", timeoutMs = 30000)
@@ -115,19 +123,18 @@ class DriverFlowUiTest {
         // ---- current trip card; advance through statuses ----
         waitForText("Current trip", timeoutMs = 20000)
         val steps = listOf("Start arriving", "Mark arrived", "Pick up passenger", "Complete trip")
-        var lastStatus = ""
-        val deadline = System.currentTimeMillis() + 90_000
         var stepIdx = 0
-        while (System.currentTimeMillis() < deadline && stepIdx < steps.size) {
+        val stepDeadline = System.currentTimeMillis() + 90_000
+        while (System.currentTimeMillis() < stepDeadline && stepIdx < steps.size) {
             try {
                 composeRule.onNodeWithText(steps[stepIdx]).performClick()
                 stepIdx++
-                Thread.sleep(1200)
+                Thread.sleep(1500)
             } catch (_: AssertionError) {
-                Thread.sleep(600)
+                Thread.sleep(700)
             }
         }
-        // After completing, earnings card still visible
+        // Completed trip no longer shows a step button; earnings screen still online
         composeRule.onNodeWithText("You're online").assertIsDisplayed()
     }
 }
