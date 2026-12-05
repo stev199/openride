@@ -1,0 +1,51 @@
+name: backend
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install
+        working-directory: backend
+        run: npm install --no-audit --no-fund
+      - name: API integration tests
+        working-directory: backend
+        run: node --test test/api.test.js
+
+  admin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install backend + start with seed
+        working-directory: backend
+        run: |
+          npm install --no-audit --no-fund
+          node seed.js
+          nohup node src/server.js > server.log 2>&1 &
+          sleep 2
+          curl -sf http://localhost:3000/api/health
+      - name: Install admin deps + browsers
+        working-directory: admin
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install chromium --with-deps
+      - name: Admin dashboard Playwright tests
+        working-directory: admin
+        run: node test/admin.test.mjs
+      - name: Server log on failure
+        if: failure()
+        working-directory: backend
+        run: cat server.log

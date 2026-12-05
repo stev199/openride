@@ -438,6 +438,25 @@ export function createApp(db) {
 
   app.get('/api/health', (req, res) => res.json({ ok: true, ts: Date.now() }));
 
+  // ---------- dev/test helpers (CI + emulator tests) ----------
+  // Reassign the latest active ride to a given driver as a live (non-bot) request.
+  app.post('/api/dev/assign-ride', (req, res) => {
+    if (process.env.NODE_ENV === 'production') return res.status(404).json({ error: 'Not found' });
+    const { driver_user_phone, rider_phone } = req.body || {};
+    if (!driver_user_phone) return res.status(400).json({ error: 'driver_user_phone required' });
+    const driver = db.prepare('SELECT d.* FROM drivers d JOIN users u ON u.id = d.user_id WHERE u.phone = ?').get(driver_user_phone);
+    if (!driver) return res.status(404).json({ error: 'Driver not found' });
+    let ride;
+    if (rider_phone) {
+      const rider = db.prepare('SELECT id FROM users WHERE phone = ?').get(rider_phone);
+      ride = rider && db.prepare("SELECT * FROM rides WHERE rider_id = ? AND status IN ('requested','accepted') ORDER BY id DESC LIMIT 1").get(rider.id);
+    }
+    if (!ride) ride = db.prepare("SELECT * FROM rides WHERE status IN ('requested','accepted') ORDER BY id DESC LIMIT 1").get();
+    if (!ride) return res.status(404).json({ error: 'No active ride to assign' });
+    db.prepare("UPDATE rides SET driver_id = ?, status = 'requested', bot_managed = 0, accepted_at = NULL WHERE id = ?").run(driver.id, ride.id);
+    res.json({ ride: rideView(db.prepare('SELECT * FROM rides WHERE id = ?').get(ride.id)) });
+  });
+
   // static admin dashboard
   const adminDir = path.resolve(__dirname, '../../admin');
   app.use('/admin', express.static(adminDir));

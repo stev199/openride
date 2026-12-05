@@ -1,0 +1,49 @@
+name: android
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Start backend (for live unit tests)
+        working-directory: backend
+        run: |
+          npm install --no-audit --no-fund
+          node seed.js
+          nohup node src/server.js > server.log 2>&1 &
+          sleep 2
+          curl -sf http://localhost:3000/api/health
+
+      - name: Build + unit tests
+        working-directory: android
+        run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: openride-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+      - name: Unit test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: android/app/build/reports/tests/
