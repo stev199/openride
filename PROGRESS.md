@@ -37,11 +37,21 @@ Token: in /home/z/.config/gh/hosts.yml + git remote URL (never commit)
 - [ ] backend
 - [ ] android
 - [ ] admin
-- [ ] tests
-- [ ] CI green
+- [x] backend (17/17 API tests)
+- [x] admin (10/10 Playwright tests, run via backend.yml)
+- [x] android app — APK builds (17MB), 4/4 unit tests (live API)
+- [x] CI workflows pushed; backend ✓; android + emulator running
+- [ ] CI all green (watch gh run list)
 
 ## Key facts for resume
 - Push with: cd /home/z/my-project && git add -A && git commit -m "..." && git push
-- Emulator API level: use reactivecircus/android-emulator-runner@v2 API 30 (fast, KVM)
-- Demo rider phone +213 555 0101 (Amira), demo driver Karim +213 661 0202 (seeded, online)
-- OTP: in dev mode backend returns otp in response AND logs it; app auto-fills in demo mode
+- Emulator API level: reactivecircus/android-emulator-runner@v2 API 30 x86_64 (KVM)
+- Demo rider phone +213 555 0101 01 → typed as 555010101 (9 digits, no country code in field)
+- OTP: dev mode backend returns otp in response; app auto-fills (pendingOtp -> code)
+- Local build: JAVA_HOME=~/jdk17 ANDROID_HOME=~/android-sdk ./gradlew assembleDebug --no-daemon
+  (AGP 8.5 + JDK21 breaks: core-for-system-modules.jar; use JDK 17)
+- Unit tests hit http://localhost:3000 (host), UI tests hit http://10.0.2.2:3000 (emulator alias)
+- gradle.properties: -Xmx1536m, workers.max=1 (local box has 4GB RAM; daemon OOM otherwise)
+- CI check: GH_TOKEN=... gh run list --repo stev199/openride --limit 5
+- Watch a run: GH_TOKEN=... gh run watch <id> --repo stev199/openride --exit-status
+- Logs: GH_TOKEN=... gh run view <id> --repo stev199/openride --log-failed
