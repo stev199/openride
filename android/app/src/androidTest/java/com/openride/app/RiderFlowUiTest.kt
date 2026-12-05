@@ -54,6 +54,20 @@ class RiderFlowUiTest {
         error("Login did not complete in time")
     }
 
+    private fun waitForTextContaining(text: String, timeoutMs: Long) {
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < timeoutMs) {
+            try {
+                composeRule.onNodeWithText(text, substring = true).assertIsDisplayed()
+                return
+            } catch (_: AssertionError) {
+                composeRule.runOnIdle { }
+                Thread.sleep(250)
+            }
+        }
+        composeRule.onNodeWithText(text, substring = true).assertIsDisplayed()
+    }
+
     @Test
     fun fullRiderFlow_loginToCompletedRide() {
         login()
@@ -72,7 +86,7 @@ class RiderFlowUiTest {
 
         // ---- Ride progress (screen 11) ----
         composeRule.onNodeWithText("Request Economy").performClick()
-        waitForText("on the way", timeoutMs = 20000)
+        waitForTextContaining("on the way", timeoutMs = 20000)
         composeRule.onNodeWithTag("pickupPin").assertIsDisplayed()
 
         // Bot simulation advances the ride (poll 2.5s; backend RIDE_SPEED_MS=3000)

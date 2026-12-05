@@ -86,9 +86,9 @@ class DriverFlowUiTest {
         // ---- sign up as driver (unique plate identifies us later) ----
         val plate = "777 ${System.currentTimeMillis() % 1000} 16"
         waitForText("Start earning with OpenRide")
-        composeRule.onNodeWithText("Car model (Toyota Corolla)").performTextInput("Kia Picanto")
-        composeRule.onNodeWithText("Color (White)").performTextInput("Red")
-        composeRule.onNodeWithText("Plate (123 456 16)").performTextInput(plate)
+        composeRule.onNodeWithTag("carModelField").performTextInput("Kia Picanto")
+        composeRule.onNodeWithTag("carColorField").performTextInput("Red")
+        composeRule.onNodeWithTag("plateField").performTextInput(plate)
         composeRule.onNodeWithText("Add car & start").performClick()
         waitForText("You're offline", timeoutMs = 25000)
 
