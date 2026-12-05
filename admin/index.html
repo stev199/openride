@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenRide Admin</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="markers.css">
+</head>
+<body>
+<div id="login" class="login-wrap">
+  <form id="login-form" class="login-card">
+    <h1>OpenRide <span>Admin</span></h1>
+    <p class="muted">Operations dashboard</p>
+    <label>Username <input id="login-user" value="admin" autocomplete="username"></label>
+    <label>Password <input id="login-pass" type="password" value="openride" autocomplete="current-password"></label>
+    <button class="btn primary" type="submit">Sign in</button>
+    <p id="login-err" class="err hidden">Invalid credentials</p>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <div class="brand">OpenRide <span>Admin</span></div>
+    <div class="stats" id="stats">
+      <div class="stat"><b id="s-rides">–</b><span>Rides</span></div>
+      <div class="stat"><b id="s-active">–</b><span>Active</span></div>
+      <div class="stat"><b id="s-revenue">$–</b><span>Revenue</span></div>
+      <div class="stat"><b id="s-users">–</b><span>Users</span></div>
+      <div class="stat"><b id="s-drivers">–</b><span>Drivers online</span></div>
+    </div>
+    <button id="logout" class="btn ghost">Log out</button>
+  </header>
+
+  <main>
+    <section class="card map-card">
+      <h2>Live drivers &amp; recent rides</h2>
+      <div id="map"></div>
+      <p class="muted" id="map-note">Map data © OpenStreetMap contributors</p>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <h2>Drivers</h2>
+        <button id="btn-refresh" class="btn ghost small">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table id="drivers-table">
+          <thead><tr><th>Name</th><th>Car</th><th>Class</th><th>Rating</th><th>Trips</th><th>Status</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Recent rides</h2>
+      <div class="table-wrap">
+        <table id="rides-table">
+          <thead><tr><th>ID</th><th>Rider</th><th>Driver</th><th>Route</th><th>Class</th><th>Status</th><th>Price</th><th>When</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <h2>Vouchers</h2>
+        <button id="btn-voucher" class="btn primary small">Create voucher (500 pts)</button>
+      </div>
+      <p class="muted" id="voucher-out">Generate promo vouchers riders can redeem in the app wallet.</p>
+    </section>
+  </main>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
