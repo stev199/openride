@@ -56,8 +56,30 @@ jobs:
           script: |
             adb reverse tcp:3000 tcp:3000 || true
             curl -sf http://10.0.2.2:3000/api/health || curl -sf http://localhost:3000/api/health
-            cd android && ./gradlew connectedDebugAndroidTest --stacktrace || (adb exec-out screencap -p > /tmp/fail-screen.png && exit 1)
+            # --- diagnostic: install app, launch it, capture logcat + screenshot BEFORE tests ---
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk || true
+            adb logcat -c || true
+            adb shell am start -n com.openride.app/.MainActivity || true
+            sleep 12
+            adb exec-out screencap -p > /tmp/app-launch.png || true
+            adb logcat -d > /tmp/app-launch-logcat.txt || true
+            adb shell am force-stop com.openride.app || true
+            # --- run the instrumented tests ---
+            cd android && ./gradlew connectedDebugAndroidTest --stacktrace || (adb exec-out screencap -p > /tmp/fail-screen.png; adb logcat -d > /tmp/test-logcat.txt; exit 1)
             adb exec-out screencap -p > /tmp/success-screen.png || true
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-diagnostics
+          path: |
+            /tmp/app-launch.png
+            /tmp/app-launch-logcat.txt
+            /tmp/fail-screen.png
+            /tmp/test-logcat.txt
+            /tmp/success-screen.png
+          if-no-files-found: ignore
 
       - name: Upload screenshots
         if: always()
