@@ -121,18 +121,23 @@ class DriverFlowUiTest {
         composeRule.onNodeWithText("Accept").performClick()
 
         // ---- current trip card; advance through statuses ----
+        // The ride goes accepted -> arriving only after the backend's RIDE_SPEED_MS window,
+        // so retry the SAME step button until it disappears (status advanced).
         waitForText("Current trip", timeoutMs = 20000)
         val steps = listOf("Start arriving", "Mark arrived", "Pick up passenger", "Complete trip")
         var stepIdx = 0
-        val stepDeadline = System.currentTimeMillis() + 90_000
+        val stepDeadline = System.currentTimeMillis() + 120_000
         while (System.currentTimeMillis() < stepDeadline && stepIdx < steps.size) {
-            try {
-                composeRule.onNodeWithText(steps[stepIdx]).performClick()
-                stepIdx++
-                Thread.sleep(1500)
+            val btn = steps[stepIdx]
+            val clicked = try {
+                composeRule.onNodeWithText(btn).performClick()
+                true
             } catch (_: AssertionError) {
-                Thread.sleep(700)
+                // button no longer present -> the status moved; go to next step
+                stepIdx++
+                false
             }
+            if (clicked) Thread.sleep(3500) // RIDE_SPEED_MS window + poll cycle
         }
         // Completed trip no longer shows a step button; earnings screen still online
         composeRule.onNodeWithText("You're online").assertIsDisplayed()

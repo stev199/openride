@@ -49,7 +49,10 @@ jobs:
 
       - name: Emulator logs on failure
         if: failure()
-        run: adb logcat -d | tail -500 || true
+        timeout-minutes: 3
+        run: |
+          (adb devices || true)
+          (timeout 60 adb logcat -d *:E | tail -300 || true)
 
       - name: Test report
         if: failure()
@@ -58,4 +61,6 @@ jobs:
           name: ui-test-results
           path: |
             android/app/build/reports/androidTests/
+            android/app/build/outputs/androidTest-results/
             backend/server.log
+          if-no-files-found: warn

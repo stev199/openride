@@ -35,6 +35,9 @@ class RiderFlowUiTest {
 
     /** Login helper: types the demo phone, continues, waits for OTP auto-fill, verifies. */
     private fun login() {
+        // Safety: cancel any active ride left over from a previous test (API-side),
+        // otherwise the app navigates straight to the ride screen and home never shows.
+        cancelActiveRidesApi("+213555010101")
         waitForText("Ride anywhere.")
         composeRule.onNodeWithTag("phoneField").performTextInput("555010101")
         composeRule.onNodeWithText("Continue").performClick()
@@ -52,6 +55,45 @@ class RiderFlowUiTest {
             Thread.sleep(400)
         }
         error("Login did not complete in time")
+    }
+
+    /** Cancels any active ride for the given phone via the API (test isolation). */
+    private fun cancelActiveRidesApi(phone: String) {
+        try {
+            val conn = java.net.URL("http://10.0.2.2:3000/api/auth/request-otp").openConnection() as java.net.HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.doOutput = true
+            conn.outputStream.use { it.write("""{"phone":"$phone"}""".toByteArray()) }
+            val otp = org.json.JSONObject(conn.inputStream.bufferedReader().readText()).getString("otp")
+            conn.disconnect()
+
+            val conn2 = java.net.URL("http://10.0.2.2:3000/api/auth/verify-otp").openConnection() as java.net.HttpURLConnection
+            conn2.requestMethod = "POST"
+            conn2.setRequestProperty("Content-Type", "application/json")
+            conn2.doOutput = true
+            conn2.outputStream.use { it.write("""{"phone":"$phone","code":"$otp"}""".toByteArray()) }
+            val token = org.json.JSONObject(conn2.inputStream.bufferedReader().readText()).getString("token")
+            conn2.disconnect()
+
+            val conn3 = java.net.URL("http://10.0.2.2:3000/api/rides?status=active").openConnection() as java.net.HttpURLConnection
+            conn3.setRequestProperty("Authorization", "Bearer $token")
+            val rides = org.json.JSONObject(conn3.inputStream.bufferedReader().readText()).getJSONArray("rides")
+            conn3.disconnect()
+            for (i in 0 until rides.length()) {
+                val id = rides.getJSONObject(i).getLong("id")
+                val conn4 = java.net.URL("http://10.0.2.2:3000/api/rides/$id/cancel").openConnection() as java.net.HttpURLConnection
+                conn4.requestMethod = "POST"
+                conn4.setRequestProperty("Content-Type", "application/json")
+                conn4.setRequestProperty("Authorization", "Bearer $token")
+                conn4.doOutput = true
+                conn4.outputStream.use { it.write("""{"reason":"test cleanup"}""".toByteArray()) }
+                conn4.inputStream.bufferedReader().readText()
+                conn4.disconnect()
+            }
+        } catch (_: Exception) {
+            // best-effort cleanup only
+        }
     }
 
     private fun waitForTextContaining(text: String, timeoutMs: Long) {
@@ -90,7 +132,8 @@ class RiderFlowUiTest {
         composeRule.onNodeWithTag("pickupPin").assertIsDisplayed()
 
         // Bot simulation advances the ride (poll 2.5s; backend RIDE_SPEED_MS=3000)
-        waitForText("Trip completed", timeoutMs = 90000)
+        // Text is "Trip completed · $xx.xx" -> substring match
+        waitForTextContaining("Trip completed", timeoutMs = 90000)
     }
 
     @Test
@@ -126,6 +169,9 @@ class RiderFlowUiTest {
         waitForText("412 MB used")
 
         composeRule.onNodeWithText("‹ Back").performClick()
+        composeRule.waitForIdle()
+        // Two rows contain "Offline": "Offline maps" and "Offline network" — use exact node lookups
+        Thread.sleep(500)
         composeRule.onNodeWithText("Offline network", useUnmergedTree = true).performClick()
         waitForText("2 hops · good link")
     }
