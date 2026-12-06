@@ -78,8 +78,8 @@ class MainActivity : ComponentActivity() {
                     android.util.Log.d("OpenRide", "DIAG composing: theme + NavHost single destination")
                     OpenRideTheme {
                         val nav = androidx.navigation.compose.rememberNavController()
-                        androidx.navigation.compose.NavHost(navController = nav, startDestination = Routes.LOGIN) {
-                            androidx.navigation.compose.composable(Routes.LOGIN) {
+                        NavHost(navController = nav, startDestination = Routes.LOGIN) {
+                            composable(Routes.LOGIN) {
                                 androidx.compose.material3.Text("NAV OK", fontFamily = com.openride.app.ui.theme.Manrope, style = com.openride.app.ui.theme.MonoType.title)
                             }
                         }
@@ -89,8 +89,8 @@ class MainActivity : ComponentActivity() {
                     android.util.Log.d("OpenRide", "DIAG composing: theme + NavHost + real screens (no VM)")
                     OpenRideTheme {
                         val nav = androidx.navigation.compose.rememberNavController()
-                        androidx.navigation.compose.NavHost(navController = nav, startDestination = Routes.LOGIN) {
-                            androidx.navigation.compose.composable(Routes.LOGIN) {
+                        NavHost(navController = nav, startDestination = Routes.LOGIN) {
+                            composable(Routes.LOGIN) {
                                 LoginScreen(vm = viewModel(), onLoggedIn = { })
                             }
                         }
