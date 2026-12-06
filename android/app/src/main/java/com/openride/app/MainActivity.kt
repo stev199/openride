@@ -35,12 +35,16 @@ import com.openride.app.ui.theme.OpenRideTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        android.util.Log.d("OpenRide", "MainActivity.onCreate start")
         super.onCreate(savedInstanceState)
+        android.util.Log.d("OpenRide", "MainActivity.onCreate after super")
         setContent {
+            android.util.Log.d("OpenRide", "MainActivity.setContent composing OpenRideApp")
             OpenRideTheme {
                 OpenRideApp()
             }
         }
+        android.util.Log.d("OpenRide", "MainActivity.onCreate done")
     }
 }
 

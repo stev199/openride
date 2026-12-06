@@ -81,7 +81,9 @@ jobs:
             adb logcat -c || true
             adb shell am start -W -n com.openride.app/.MainActivity
             sleep 15
+            adb exec-out uiautomator dump /dev/tty > /tmp/ui-hierarchy.xml || true
             adb exec-out screencap -p > /tmp/app-launch.png
+            adb logcat -d -s OpenRide:* > /tmp/app-startup-logs.txt || true
             adb logcat -d > /tmp/app-launch-logcat.txt
             adb shell am force-stop com.openride.app
             adb shell am instrument -w -e clearPackageData true -e class com.openride.app.RiderFlowUiTest com.openride.app.test/com.openride.app.UiTestRunner > /tmp/rider-test.log 2>&1; echo $? > /tmp/rider-exit
@@ -102,6 +104,8 @@ jobs:
           path: |
             /tmp/app-launch.png
             /tmp/app-launch-logcat.txt
+            /tmp/app-startup-logs.txt
+            /tmp/ui-hierarchy.xml
             /tmp/rider-test.log
             /tmp/driver-test.log
             /tmp/final-screen.png
