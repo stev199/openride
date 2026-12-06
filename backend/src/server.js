@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import path from 'node:path';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
 import { haversineKm, roadKm, durationMin, priceRange, etaMin, VEHICLE_CLASSES } from './geo.js';
@@ -464,10 +465,15 @@ export function createApp(db) {
     res.json({ ride: rideView(db.prepare('SELECT * FROM rides WHERE id = ?').get(ride.id)) });
   });
 
-  // static admin dashboard
-  const adminDir = path.resolve(__dirname, '../../admin');
-  app.use('/admin', express.static(adminDir));
-  app.get('/', (req, res) => res.redirect('/admin/'));
+  // static admin dashboard — the checkout layout is repo/backend/src -> repo/admin,
+  // but tolerate running straight from the repo root or a flat deploy dir
+  const adminDir = [
+    path.resolve(__dirname, '../../admin'),   // repo layout
+    path.resolve(__dirname, 'admin'),         // flat deploy layout (src/ + admin/)
+    path.resolve(__dirname, '../admin'),      // backend-only deploy
+  ].find((d) => fs.existsSync(path.join(d, 'index.html')));
+  if (adminDir) app.use('/admin', express.static(adminDir));
+  app.get('/', (req, res) => res.redirect(adminDir ? '/admin/' : '/api/health'));
 
   return app;
 }
