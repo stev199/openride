@@ -42,9 +42,9 @@ jobs:
 
       - name: Start cloudflared quick-tunnel
         run: |
-          curl -fsSL -o /tmp/cloudflared.tgz \
-            "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.tgz"
-          tar -xzf /tmp/cloudflared.tgz -C /tmp
+          # NB: linux-amd64 ships as a raw binary (the .tgz asset 404s)
+          curl -fsSL -o /tmp/cloudflared \
+            "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
           chmod +x /tmp/cloudflared
           nohup /tmp/cloudflared tunnel --url http://localhost:3000 --no-autoupdate > /tmp/tunnel.log 2>&1 &
           for i in $(seq 1 90); do
@@ -54,7 +54,13 @@ jobs:
           done
           if [ -z "$URL" ]; then echo "no tunnel URL"; cat /tmp/tunnel.log; exit 1; fi
           echo "TUNNEL_URL=$URL" >> "$GITHUB_ENV"
-          curl -sf --max-time 20 "$URL/api/health"
+          # first health check sometimes races tunnel readiness; retry a few times
+          ok=0
+          for i in $(seq 1 10); do
+            if curl -sf --max-time 20 "$URL/api/health"; then ok=1; break; fi
+            sleep 5
+          done
+          [ "$ok" = "1" ] || { echo "tunnel never became healthy"; cat /tmp/tunnel.log; exit 1; }
 
       - name: Publish URL to gh-pages (demo-live/api-url.json)
         run: |
@@ -77,9 +83,10 @@ jobs:
               || echo "WARN: health check failed at $(date -u +%FT%TZ)"
           done
 
-      - name: Re-trigger next run
+      - name: Re-trigger next run (best effort; the 6h cron is the real safety net)
         if: always()
         run: |
-          gh workflow run demo-backend-live.yml --ref main
+          gh workflow run demo-backend-live.yml --ref main || echo "retrigger skipped (cron will handle it)"
         env:
           GH_TOKEN: ${{ github.token }}
+        continue-on-error: true
