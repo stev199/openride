@@ -73,7 +73,9 @@ jobs:
           script: |
             set -x
             adb reverse tcp:3000 tcp:3000 || true
-            curl -sf http://10.0.2.2:3000/api/health
+            # script runs on the HOST: 10.0.2.2 only resolves inside the emulator.
+            # (the app itself reaches the backend via its default 10.0.2.2:3000 base URL)
+            curl -sf http://localhost:3000/api/health
 
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
