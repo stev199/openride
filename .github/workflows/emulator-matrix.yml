@@ -1,0 +1,172 @@
+name: emulator-matrix
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Build app + test APKs (retry on Maven 429)
+        working-directory: android
+        run: |
+          for i in 1 2 3; do
+            if ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon; then
+              echo "BUILD OK on attempt $i"; exit 0
+            fi
+            echo "Gradle attempt $i failed (often Maven Central 429) — retrying in 60s"
+            sleep 60
+          done
+          echo "Gradle build failed 3 times"; exit 1
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-bundle
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+
+  matrix-test:
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # ANGLE translation layer instead of direct GL-on-emulator
+          - name: api30-angle-novulkan
+            os: ubuntu-24.04
+            api-level: 30
+            target: google_apis
+            emulator-options: -no-window -gpu angle_indirect -noaudio -no-boot-anim -camera-back none -feature -Vulkan
+          # Newer guest graphics stacks
+          - name: api31-swiftshader
+            os: ubuntu-24.04
+            api-level: 31
+            target: google_apis
+            emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          - name: api34-swiftshader
+            os: ubuntu-24.04
+            api-level: 34
+            target: google_apis
+            emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # Rendering fully inside the guest (independent of host graphics stack)
+          - name: api30-guest
+            os: ubuntu-24.04
+            api-level: 30
+            target: google_apis
+            emulator-options: -no-window -gpu guest -noaudio -no-boot-anim -camera-back none
+          # Classic known-good combo: old runner image, AOSP default image
+          - name: api30-u2204-classic
+            os: ubuntu-22.04
+            api-level: 30
+            target: default
+            emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # Control: current android-ui.yml config (expected blank)
+          - name: api30-control
+            os: ubuntu-24.04
+            api-level: 30
+            target: google_apis
+            emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -feature -Vulkan
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          ls -la /dev/kvm || echo "no /dev/kvm — will use TCG software emulation"
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Start backend
+        working-directory: backend
+        run: |
+          npm install --no-audit --no-fund
+          node seed.js
+          nohup node src/server.js > server.log 2>&1 &
+          sleep 2
+          curl -sf http://localhost:3000/api/health
+
+      - name: Restore APK paths
+        uses: actions/download-artifact@v4
+        with:
+          name: apk-bundle
+          path: android/app/build/outputs/apk
+
+      - name: Run UI tests (${{ matrix.name }})
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          target: ${{ matrix.target }}
+          emulator-options: ${{ matrix.emulator-options }}
+          emulator-boot-timeout: 1200
+          disable-animations: true
+          # NOTE: every command must be a SINGLE line — the runner executes
+          # the script line-by-line via `sh -c`. No continuations, no heredocs.
+          script: |
+            set -x
+            curl -sf http://localhost:3000/api/health
+            adb shell getprop ro.build.version.release > /tmp/android-version.txt
+            adb shell am start -a android.settings.SETTINGS
+            sleep 8
+            adb exec-out screencap -p > /tmp/settings-render.png
+            adb shell input keyevent KEYCODE_HOME
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb logcat -c || true
+            adb shell am start -W -n com.openride.app/.MainActivity
+            sleep 15
+            adb exec-out screencap -p > /tmp/app-launch.png
+            adb exec-out uiautomator dump /dev/tty > /tmp/ui-hierarchy.xml || true
+            adb logcat -d -s OpenRide:* > /tmp/app-startup-logs.txt || true
+            adb logcat -d > /tmp/app-launch-logcat.txt
+            adb shell dumpsys window windows > /tmp/window-dump.txt || true
+            adb shell am force-stop com.openride.app
+            adb shell am instrument -w -e clearPackageData true -e class com.openride.app.RiderFlowUiTest com.openride.app.test/com.openride.app.UiTestRunner > /tmp/rider-test.log 2>&1; tail -n 20 /tmp/rider-test.log
+            adb shell am instrument -w -e clearPackageData true -e class com.openride.app.DriverFlowUiTest com.openride.app.test/com.openride.app.UiTestRunner > /tmp/driver-test.log 2>&1; tail -n 20 /tmp/driver-test.log
+            adb exec-out screencap -p > /tmp/final-screen.png
+            adb logcat -d > /tmp/test-logcat.txt || true
+            grep -h "OK (\|FAILURES\|INSTRUMENTATION_FAILED" /tmp/rider-test.log /tmp/driver-test.log || true
+            grep -q "OK (" /tmp/rider-test.log
+            grep -q "OK (" /tmp/driver-test.log
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diag-${{ matrix.name }}
+          path: |
+            /tmp/settings-render.png
+            /tmp/app-launch.png
+            /tmp/ui-hierarchy.xml
+            /tmp/app-startup-logs.txt
+            /tmp/app-launch-logcat.txt
+            /tmp/window-dump.txt
+            /tmp/rider-test.log
+            /tmp/driver-test.log
+            /tmp/final-screen.png
+            /tmp/test-logcat.txt
+            /tmp/android-version.txt
+          if-no-files-found: ignore
