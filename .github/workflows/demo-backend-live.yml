@@ -1,0 +1,85 @@
+name: demo-backend-live
+
+# Always-on demo backend: runs the OpenRide API on a GitHub Actions runner,
+# exposed publicly through a cloudflared quick-tunnel. The tunnel URL is
+# written to demo-live/api-url.json on gh-pages so the app, admin dashboard
+# and anyone testing can discover it. Each run serves for ~5h45m (job cap 6h)
+# and then re-triggers the next run, keeping the demo effectively always on.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 */6 * * *'   # belt-and-braces: fresh run every 6h even if a retrigger fails
+
+concurrency:
+  group: demo-backend-live
+  cancel-in-progress: false
+
+permissions:
+  contents: write       # push api-url.json to gh-pages
+
+jobs:
+  serve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355   # just under the 6h job cap
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Start backend on :3000
+        working-directory: backend
+        run: |
+          npm install --no-audit --no-fund
+          node seed.js
+          nohup node src/server.js > /tmp/backend.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:3000/api/health && break
+            sleep 1
+          done
+          echo "--- backend up ---"
+
+      - name: Start cloudflared quick-tunnel
+        run: |
+          curl -fsSL -o /tmp/cloudflared.tgz \
+            "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.tgz"
+          tar -xzf /tmp/cloudflared.tgz -C /tmp
+          chmod +x /tmp/cloudflared
+          nohup /tmp/cloudflared tunnel --url http://localhost:3000 --no-autoupdate > /tmp/tunnel.log 2>&1 &
+          for i in $(seq 1 90); do
+            URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/tunnel.log | head -1 || true)
+            [ -n "$URL" ] && break
+            sleep 2
+          done
+          if [ -z "$URL" ]; then echo "no tunnel URL"; cat /tmp/tunnel.log; exit 1; fi
+          echo "TUNNEL_URL=$URL" >> "$GITHUB_ENV"
+          curl -sf --max-time 20 "$URL/api/health"
+
+      - name: Publish URL to gh-pages (demo-live/api-url.json)
+        run: |
+          git config user.name "openride-demo-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch origin gh-pages --depth=1 || git checkout --orphan gh-pages || true
+          git checkout gh-pages 2>/dev/null || { git checkout --orphan gh-pages; git rm -rf . ; }
+          mkdir -p demo-live
+          printf '{"apiUrl":"%s","updated":"%s"}\n' "$TUNNEL_URL" "$(date -u +%FT%TZ)" > demo-live/api-url.json
+          git add demo-live/api-url.json
+          git commit -m "demo: update live backend URL" || echo "no change"
+          git push origin gh-pages
+
+      - name: Keep serving (blocks until timeout window)
+        run: |
+          END=$(( $(date +%s) + 20700 ))   # 5h45m total; ~5h35m here after startup
+          while [ "$(date +%s)" -lt "$END" ]; do
+            sleep 300
+            curl -sf --max-time 15 "$TUNNEL_URL/api/health" > /dev/null \
+              || echo "WARN: health check failed at $(date -u +%FT%TZ)"
+          done
+
+      - name: Re-trigger next run
+        if: always()
+        run: |
+          gh workflow run demo-backend-live.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
