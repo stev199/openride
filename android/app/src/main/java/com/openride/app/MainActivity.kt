@@ -20,6 +20,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.compose.ui.unit.sp
 import com.openride.app.ui.screens.AccountScreen
 import com.openride.app.ui.screens.ActivityScreen
 import com.openride.app.ui.screens.ChooseRideScreen
@@ -38,10 +39,23 @@ class MainActivity : ComponentActivity() {
         android.util.Log.d("OpenRide", "MainActivity.onCreate start")
         super.onCreate(savedInstanceState)
         android.util.Log.d("OpenRide", "MainActivity.onCreate after super")
+        // Diagnostic canary: launch with --ez openride.simple true to compose a bare
+        // Text with no ViewModel / NavHost / custom fonts. If the canary renders but
+        // the normal UI doesn't, the fault is inside OpenRideApp's composition tree.
+        val canary = intent?.getBooleanExtra("openride.simple", false) == true
         setContent {
-            android.util.Log.d("OpenRide", "MainActivity.setContent composing OpenRideApp")
-            OpenRideTheme {
-                OpenRideApp()
+            if (canary) {
+                android.util.Log.d("OpenRide", "CANARY composing bare Text")
+                androidx.compose.material3.Text(
+                    "CANARY OK",
+                    color = androidx.compose.ui.graphics.Color.Black,
+                    fontSize = 30.sp,
+                )
+            } else {
+                android.util.Log.d("OpenRide", "MainActivity.setContent composing OpenRideApp")
+                OpenRideTheme {
+                    OpenRideApp()
+                }
             }
         }
         android.util.Log.d("OpenRide", "MainActivity.onCreate done")
