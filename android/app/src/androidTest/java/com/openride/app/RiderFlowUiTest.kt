@@ -131,6 +131,29 @@ class RiderFlowUiTest {
         composeRule.onNodeWithText(text, substring = true).assertIsDisplayed()
     }
 
+    /** Creates a fresh single-use voucher via the admin API so the wallet test
+     *  never depends on the state of the seeded WELCOME voucher. */
+    private fun freshVoucherCode(): String {
+        val code = "CI" + (System.currentTimeMillis() % 100000000)
+        val login = java.net.URL("http://10.0.2.2:3000/api/admin/login").openConnection() as java.net.HttpURLConnection
+        login.requestMethod = "POST"
+        login.setRequestProperty("Content-Type", "application/json")
+        login.doOutput = true
+        login.outputStream.use { it.write("""{"username":"admin","password":"openride"}""".toByteArray()) }
+        val adminToken = org.json.JSONObject(login.inputStream.bufferedReader().readText()).getString("token")
+        login.disconnect()
+
+        val create = java.net.URL("http://10.0.2.2:3000/api/admin/vouchers").openConnection() as java.net.HttpURLConnection
+        create.requestMethod = "POST"
+        create.setRequestProperty("Content-Type", "application/json")
+        create.setRequestProperty("Authorization", "Bearer $adminToken")
+        create.doOutput = true
+        create.outputStream.use { it.write("""{"code":"$code","points":100}""".toByteArray()) }
+        val created = org.json.JSONObject(create.inputStream.bufferedReader().readText()).getJSONObject("voucher").getString("code")
+        create.disconnect()
+        return created
+    }
+
     @Test
     fun fullRiderFlow_loginToCompletedRide() {
         login()
@@ -173,9 +196,10 @@ class RiderFlowUiTest {
         waitForText("Recent activity")
         composeRule.onNodeWithTag("walletPoints").assertIsDisplayed()
 
-        // Top up with the seeded voucher (unused per test db)
+        // Top up with a fresh voucher created via the admin API (state-independent)
+        val voucher = freshVoucherCode()
         composeRule.onNodeWithText("Top up").performClick()
-        composeRule.onNodeWithTag("voucherField").performTextInput("WELCOME")
+        composeRule.onNodeWithTag("voucherField").performTextInput(voucher)
         composeRule.onNodeWithText("Redeem").performClick()
         waitForText("Wallet topped up", timeoutMs = 20000)
     }

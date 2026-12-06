@@ -77,23 +77,28 @@ class DriverFlowUiTest {
     fun driverSignupOnlineAcceptFlow() {
         // ---- login as a fresh user (this becomes the driver) ----
         // If a rider session persists from the rider test run, log out first.
+        // All queries inside the loop tolerate "no compose root yet" (app starting).
         val s = System.currentTimeMillis()
+        var wasLoggedIn = false
         while (System.currentTimeMillis() - s < 20000) {
-            if (composeRule.onAllNodesWithText("Ride anywhere.").fetchSemanticsNodes().isNotEmpty()) break
-            if (composeRule.onAllNodesWithText("Where are we going?").fetchSemanticsNodes().isNotEmpty()) {
-                composeRule.onNodeWithText("Account").performClick()
-                waitForText("Log out")
-                composeRule.onNodeWithText("Log out").performClick()
-                waitForTextExists("Ride anywhere.")
-                break
-            }
+            try {
+                if (composeRule.onAllNodesWithText("Ride anywhere.").fetchSemanticsNodes().isNotEmpty()) break
+                if (composeRule.onAllNodesWithText("Where are we going?").fetchSemanticsNodes().isNotEmpty()) {
+                    wasLoggedIn = true
+                    composeRule.onNodeWithText("Account").performClick()
+                    waitForText("Log out")
+                    composeRule.onNodeWithText("Log out").performClick()
+                    waitForTextExists("Ride anywhere.")
+                    break
+                }
+            } catch (_: AssertionError) { /* compose root not ready yet */ }
             composeRule.runOnIdle { }
             Thread.sleep(250)
         }
         val driverPhone = "+21355588" + (System.currentTimeMillis() % 1000000).toString().padStart(6, '0').take(6)
         composeRule.onNodeWithTag("phoneField").performTextInput(driverPhone.removePrefix("+213"))
         composeRule.onNodeWithText("Continue").performClick()
-        waitForText("Enter the 6-digit code")
+        waitForText("Enter the 6-digit code", timeoutMs = 30000)
         val deadline = System.currentTimeMillis() + 15000
         while (System.currentTimeMillis() < deadline) {
             try {

@@ -430,9 +430,16 @@ export function createApp(db) {
   });
 
   app.post('/api/admin/vouchers', adminAuth, (req, res) => {
-    const { points = 500 } = req.body || {};
-    const code = makeToken(4).toUpperCase().slice(0, 8);
-    db.prepare('INSERT INTO vouchers (code, points) VALUES (?,?)').run(code, Number(points));
+    const { points = 500, code: requested } = req.body || {};
+    // honor an explicit code when given (tests use this for determinism); else generate
+    const code = (typeof requested === 'string' && /^[A-Z0-9]{4,12}$/.test(requested.trim().toUpperCase()))
+      ? requested.trim().toUpperCase()
+      : makeToken(4).toUpperCase().slice(0, 8);
+    try {
+      db.prepare('INSERT INTO vouchers (code, points) VALUES (?,?)').run(code, Number(points));
+    } catch {
+      return res.status(409).json({ error: 'Voucher code already exists' });
+    }
     res.status(201).json({ voucher: { code, points: Number(points) } });
   });
 

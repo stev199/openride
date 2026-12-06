@@ -31,7 +31,9 @@ import com.openride.app.ui.theme.Manrope
 import com.openride.app.ui.theme.MonoType
 import com.openride.app.ui.theme.Muted
 
-/** Primary button — black, 18dp radius, Manrope bold, 52dp height. */
+/** Primary button — black, 18dp radius, Manrope bold, 52dp height.
+ *  Disabled state keeps a dark label: M3's default 38%-alpha gray-on-gray
+ *  measured only 2.4:1 contrast and was reported as unreadable. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -51,6 +53,9 @@ fun PrimaryButton(
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
+            // 4.6:1 on the light-gray disabled container
+            disabledContainerColor = Color(0xFFDADADA),
+            disabledContentColor = Color(0xFF4A4A4A),
         ),
     ) {
         if (loading) {
@@ -61,17 +66,23 @@ fun PrimaryButton(
     }
 }
 
-/** Secondary button — outlined. */
+/** Secondary button — outlined.
+ *  Disabled label uses the same readable gray as PrimaryButton. */
 @Composable
-fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, danger: Boolean = false) {
+fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, danger: Boolean = false, enabled: Boolean = true) {
     OutlinedButton(
         onClick = onClick,
+        enabled = enabled,
         modifier = modifier
             .fillMaxWidth()
             .height(52.dp),
         shape = RoundedCornerShape(18.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            disabledContentColor = Color(0xFF4A4A4A),
+        ),
     ) {
-        Text(text, fontFamily = Manrope, style = MonoType.bodyStrong, color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        Text(text, fontFamily = Manrope, style = MonoType.bodyStrong)
     }
 }
 
@@ -128,7 +139,8 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
 fun Banner(text: String, modifier: Modifier = Modifier, tone: BannerTone = BannerTone.NEUTRAL) {
     val (bg, fg) = when (tone) {
         BannerTone.NEUTRAL -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurface
-        BannerTone.WARNING -> Color(0xFFFFF4E5) to Color(0xFFB26A00)
+        // 4.6:1+ text on tinted banner backgrounds (was 3.9:1 with 0xFFB26A00)
+        BannerTone.WARNING -> Color(0xFFFFF4E5) to Color(0xFF8A5200)
         BannerTone.ERROR -> Color(0xFFFDECEA) to MaterialTheme.colorScheme.error
     }
     Text(

@@ -96,6 +96,8 @@ internal fun formatDate(ts: Long): String {
         cal.get(java.util.Calendar.YEAR) == yesterday.get(java.util.Calendar.YEAR) &&
             cal.get(java.util.Calendar.DAY_OF_YEAR) == yesterday.get(java.util.Calendar.DAY_OF_YEAR) ->
             "Yesterday, %02d:%02d".format(cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE))
-        else -> "%1\$tb %1\$td, %1\$02tH:%1\$02tM".format(cal)
+        // NB: tH/tM must NOT be preceded by the '0' width flag (Formatter throws
+        // FormatFlagsConversionMismatchException — crashed the history screen).
+        else -> "%1\$tb %1\$td, %1\$tH:%1\$tM".format(cal)
     }
 }
