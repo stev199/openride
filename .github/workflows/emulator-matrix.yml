@@ -84,7 +84,7 @@ jobs:
           name: apk-bundle
           path: android/app/build/outputs/apk
 
-      - name: Canary + stack dump + full tests (api31)
+      - name: Screen-walk screenshots (api31)
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 31
@@ -99,34 +99,49 @@ jobs:
             curl -sf http://localhost:3000/api/health
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             adb shell am start -W -n com.openride.app/.MainActivity
-            sleep 12
-            adb exec-out screencap -p > /tmp/diag-control.png
-            adb shell am force-stop com.openride.app
-            adb shell am start -W -n com.openride.app/.MainActivity --ez openride.noeffects true
-            sleep 12
-            adb exec-out screencap -p > /tmp/diag-noeffects.png
-            adb shell am force-stop com.openride.app
-            adb shell am start -W -n com.openride.app/.MainActivity --ez openride.nosnackbar true
-            sleep 12
-            adb exec-out screencap -p > /tmp/diag-nosnackbar.png
-            adb shell am force-stop com.openride.app
-            adb shell am start -W -n com.openride.app/.MainActivity --ez openride.staticstart true
-            sleep 12
-            adb exec-out screencap -p > /tmp/diag-staticstart.png
-            adb shell am force-stop com.openride.app
-            adb logcat -d -s OpenRide:* > /tmp/diag-logs.txt || true
-            adb logcat -d > /tmp/diag-logcat.txt
+            sleep 10
+            adb exec-out screencap -p > /tmp/scr-01-login.png
+            adb shell input tap 160 570
+            sleep 2
+            adb exec-out screencap -p > /tmp/scr-02-login-typed.png
+            adb shell input tap 160 640
+            sleep 4
+            adb exec-out screencap -p > /tmp/scr-03-otp.png
+            adb shell input tap 160 700
+            sleep 6
+            adb exec-out screencap -p > /tmp/scr-04-home.png
+            adb shell input tap 160 240
+            sleep 4
+            adb exec-out screencap -p > /tmp/scr-05-search.png
+            adb shell input tap 160 200
+            sleep 4
+            adb exec-out screencap -p > /tmp/scr-06-results.png
+            adb shell input tap 160 300
+            sleep 4
+            adb exec-out screencap -p > /tmp/scr-07-choose.png
+            adb shell input tap 160 700
+            sleep 6
+            adb exec-out screencap -p > /tmp/scr-08-ride.png
+            adb shell am start -W -n com.openride.app/.MainActivity
+            sleep 5
+            adb shell input tap 50 740
+            sleep 4
+            adb exec-out screencap -p > /tmp/scr-09-activity.png
+            adb shell input tap 120 740
+            sleep 4
+            adb exec-out screencap -p > /tmp/scr-10-wallet.png
+            adb shell input tap 190 740
+            sleep 4
+            adb exec-out screencap -p > /tmp/scr-11-account.png
+            adb shell input tap 160 500
+            sleep 4
+            adb exec-out screencap -p > /tmp/scr-12-offline-maps.png
+            adb shell logcat -d > /tmp/walk-logcat.txt
 
       - name: Upload diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: diag-bisect
-          path: |
-            /tmp/diag-control.png
-            /tmp/diag-noeffects.png
-            /tmp/diag-nosnackbar.png
-            /tmp/diag-staticstart.png
-            /tmp/diag-logs.txt
-            /tmp/diag-logcat.txt
+          name: diag-screens
+          path: /tmp/scr-*.png
           if-no-files-found: ignore
