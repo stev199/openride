@@ -16,6 +16,7 @@ concurrency:
 
 permissions:
   contents: write       # push api-url.json to gh-pages
+  actions: write        # re-trigger the next 6h run (retrigger 403'd without it, killing the tunnel early)
 
 jobs:
   serve:
