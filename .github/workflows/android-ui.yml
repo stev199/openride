@@ -88,6 +88,12 @@ jobs:
             adb shell am force-stop com.openride.app
             adb shell am instrument -w -e clearPackageData true -e class com.openride.app.RiderFlowUiTest com.openride.app.test/com.openride.app.UiTestRunner > /tmp/rider-test.log 2>&1; echo $? > /tmp/rider-exit
             tail -n 30 /tmp/rider-test.log
+            # Fresh db + restart the backend between classes: rider tests leave
+            # history rows / sessions that would otherwise leak into driver tests.
+            pkill -f "node src/server.js" || true
+            sleep 1
+            cd backend && node seed.js && (nohup node src/server.js > /tmp/server.log 2>&1 &) && cd ..
+            for i in $(seq 1 30); do curl -sf http://localhost:3000/api/health && break; sleep 1; done
             adb shell am instrument -w -e clearPackageData true -e class com.openride.app.DriverFlowUiTest com.openride.app.test/com.openride.app.UiTestRunner > /tmp/driver-test.log 2>&1; echo $? > /tmp/driver-exit
             tail -n 30 /tmp/driver-test.log
             adb exec-out screencap -p > /tmp/final-screen.png

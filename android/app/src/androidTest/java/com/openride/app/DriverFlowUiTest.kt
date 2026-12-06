@@ -78,23 +78,29 @@ class DriverFlowUiTest {
         // ---- login as a fresh user (this becomes the driver) ----
         // If a rider session persists from the rider test run, log out first.
         // All queries inside the loop tolerate "no compose root yet" (app starting).
+        // The persisted screen may be ANY tab (home/wallet/activity/account) or
+        // the ride screen; the bottom nav is present on all of them.
         val s = System.currentTimeMillis()
-        var wasLoggedIn = false
-        while (System.currentTimeMillis() - s < 20000) {
+        while (System.currentTimeMillis() - s < 25000) {
             try {
                 if (composeRule.onAllNodesWithText("Ride anywhere.").fetchSemanticsNodes().isNotEmpty()) break
                 if (composeRule.onAllNodesWithText("Where are we going?").fetchSemanticsNodes().isNotEmpty()) {
-                    wasLoggedIn = true
                     composeRule.onNodeWithText("Account").performClick()
                     waitForText("Log out")
                     composeRule.onNodeWithText("Log out").performClick()
                     waitForTextExists("Ride anywhere.")
                     break
                 }
-            } catch (_: AssertionError) { /* compose root not ready yet */ }
+                // app may have restored directly into a ride-in-progress screen
+                if (composeRule.onAllNodesWithText("Trip completed", substring = true).fetchSemanticsNodes().isNotEmpty()) {
+                    composeRule.onNodeWithText("Done").performClick()
+                    continue
+                }            } catch (_: AssertionError) { /* compose root not ready yet */ }
             composeRule.runOnIdle { }
             Thread.sleep(250)
         }
+        // Ensure we are on the login screen before typing the phone number.
+        waitForTextExists("Ride anywhere.")
         val driverPhone = "+21355588" + (System.currentTimeMillis() % 1000000).toString().padStart(6, '0').take(6)
         composeRule.onNodeWithTag("phoneField").performTextInput(driverPhone.removePrefix("+213"))
         composeRule.onNodeWithText("Continue").performClick()

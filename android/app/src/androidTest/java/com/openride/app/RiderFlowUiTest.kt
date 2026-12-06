@@ -164,7 +164,10 @@ class RiderFlowUiTest {
 
         // ---- Search (screen 3) ----
         waitForText("Search destination")
-        composeRule.onNodeWithText("Airport").performClick()
+        // Results load async from the API — wait for the row itself before clicking
+        // (the placeholder alone doesn't mean results are rendered yet).
+        waitForText("Airport Houari Boumediene")
+        composeRule.onNodeWithText("Airport Houari Boumediene").performClick()
 
         // ---- Choose ride (screen 5) ----
         waitForText("Choose a ride")
@@ -185,7 +188,15 @@ class RiderFlowUiTest {
         login()
         waitForText("Where are we going?")
         composeRule.onNodeWithText("Activity").performClick()
-        waitForText("Rebook")
+        // History grows across test runs on a shared CI db, so several rows may
+        // show a Rebook button — any one of them proves the screen rendered.
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < 20000) {
+            if (composeRule.onAllNodesWithText("Rebook").fetchSemanticsNodes().isNotEmpty()) return
+            composeRule.runOnIdle { }
+            Thread.sleep(250)
+        }
+        error("History did not show any Rebook button in time")
     }
 
     @Test
