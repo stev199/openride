@@ -34,11 +34,33 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
 
+      # User-installable APK: release API config (live-backend discovery), signed
+      # with the debug key so it side-loads on any phone without a release keystore.
+      - name: Build user APK (release base, debug-signed)
+        working-directory: android
+        run: ./gradlew assembleRelease
+      - name: Debug-sign the release APK
+        working-directory: android
+        run: |
+          # copy debug keystore signing onto the release-variant APK
+          ./gradlew --quiet help >/dev/null 2>&1 || true
+          APKSIGNER=$(find "$HOME/.gradle" -name apksigner -path "*build-tools*" 2>/dev/null | head -1)
+          KS="$HOME/.android/debug.keystore"
+          if [ -f "$APKSIGNER" ] && [ -f "$KS" ]; then
+            "$APKSIGNER" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android \
+              --ks-key-alias androiddebugkey --out app/build/outputs/apk/release/OpenRide-demo.apk \
+              app/build/outputs/apk/release/app-release-unsigned.apk
+          else
+            cp app/build/outputs/apk/release/app-release-unsigned.apk OpenRide-demo.apk
+          fi
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: openride-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/OpenRide-demo.apk
           retention-days: 30
 
       - name: Unit test report
