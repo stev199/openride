@@ -46,12 +46,20 @@ class RiderFlowUiTest {
         error("Text not found: $text")
     }
 
-    /** Login helper: types the demo phone, continues, waits for OTP auto-fill, verifies. */
+    /** Login helper: types the demo phone, continues, waits for OTP auto-fill, verifies.
+     *  Handles the already-logged-in state (previous test in same process kept the token). */
     private fun login() {
         // Safety: cancel any active ride left over from a previous test (API-side),
         // otherwise the app navigates straight to the ride screen and home never shows.
         cancelActiveRidesApi("+213555010101")
-        waitForTextExists("Ride anywhere.")
+        // If a previous test already logged in, the app starts at home — verify the session works.
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < 20000) {
+            if (composeRule.onAllNodesWithText("Ride anywhere.").fetchSemanticsNodes().isNotEmpty()) break
+            if (composeRule.onAllNodesWithText("Where are we going?").fetchSemanticsNodes().isNotEmpty()) return // already logged in
+            composeRule.runOnIdle { }
+            Thread.sleep(250)
+        }
         composeRule.onNodeWithTag("phoneField").performTextInput("555010101")
         composeRule.onNodeWithText("Continue").performClick()
         waitForText("Enter the 6-digit code")
