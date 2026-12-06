@@ -98,8 +98,15 @@ class MainActivity : ComponentActivity() {
                 }
                 else -> {
                     android.util.Log.d("OpenRide", "MainActivity.setContent composing OpenRideApp")
+                    val noEffects = extra?.getBoolean("openride.noeffects", false) == true
+                    val noSnackbar = extra?.getBoolean("openride.nosnackbar", false) == true
+                    val staticStart = extra?.getBoolean("openride.staticstart", false) == true
                     OpenRideTheme {
-                        OpenRideApp()
+                        OpenRideApp(
+                            withEffects = !noEffects,
+                            withSnackbar = !noSnackbar,
+                            dynamicStart = !staticStart,
+                        )
                     }
                 }
             }
@@ -123,33 +130,41 @@ object Routes {
 }
 
 @Composable
-fun OpenRideApp(vm: AppViewModel = androidx.lifecycle.viewmodel.compose.viewModel()) {
+fun OpenRideApp(
+    vm: AppViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
+    // Diagnostic bisect switches (defaults = real app behaviour)
+    withEffects: Boolean = true,
+    withSnackbar: Boolean = true,
+    dynamicStart: Boolean = true,
+) {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val toast = vm.toast
 
-    LaunchedEffect(toast) {
-        toast?.let {
-            snackbar.showSnackbar(it)
-            vm.showToast(null)
+    if (withEffects) {
+        LaunchedEffect(toast) {
+            toast?.let {
+                snackbar.showSnackbar(it)
+                vm.showToast(null)
+            }
         }
-    }
 
-    // active ride => jump to ride screen
-    LaunchedEffect(vm.activeRide, vm.token) {
-        val ride = vm.activeRide
-        if (ride != null && nav.currentDestination?.route != Routes.RIDE) {
-            if (nav.currentDestination?.route != null && setOf(
-                    Routes.MAIN, Routes.SEARCH, Routes.CHOOSE_RIDE,
-                ).contains(nav.currentDestination?.route)
-            ) {
-                nav.navigate(Routes.RIDE) { launchSingleTop = true }
+        // active ride => jump to ride screen
+        LaunchedEffect(vm.activeRide, vm.token) {
+            val ride = vm.activeRide
+            if (ride != null && nav.currentDestination?.route != Routes.RIDE) {
+                if (nav.currentDestination?.route != null && setOf(
+                        Routes.MAIN, Routes.SEARCH, Routes.CHOOSE_RIDE,
+                    ).contains(nav.currentDestination?.route)
+                ) {
+                    nav.navigate(Routes.RIDE) { launchSingleTop = true }
+                }
             }
         }
     }
 
     Box(Modifier.fillMaxSize()) {
-        val start = if (vm.token != null) Routes.MAIN else Routes.LOGIN
+        val start = if (dynamicStart && vm.token != null) Routes.MAIN else Routes.LOGIN
         NavHost(navController = nav, startDestination = start) {
             composable(Routes.LOGIN) {
                 LoginScreen(vm = vm, onLoggedIn = { nav.navigate(Routes.MAIN) { popUpTo(Routes.LOGIN) { inclusive = true } } })
@@ -199,6 +214,8 @@ fun OpenRideApp(vm: AppViewModel = androidx.lifecycle.viewmodel.compose.viewMode
             composable(Routes.DRIVER) { DriverScreen(vm = vm, onBack = { nav.popBackStack() }) }
         }
 
-        SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+        if (withSnackbar) {
+            SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+        }
     }
 }

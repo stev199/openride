@@ -98,21 +98,21 @@ jobs:
             set -x
             curl -sf http://localhost:3000/api/health
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-            adb shell am start -W -n com.openride.app/.MainActivity --ez openride.theme true
-            sleep 10
-            adb exec-out screencap -p > /tmp/diag-theme.png
+            adb shell am start -W -n com.openride.app/.MainActivity
+            sleep 12
+            adb exec-out screencap -p > /tmp/diag-control.png
             adb shell am force-stop com.openride.app
-            adb shell am start -W -n com.openride.app/.MainActivity --ez openride.vm true
-            sleep 10
-            adb exec-out screencap -p > /tmp/diag-vm.png
+            adb shell am start -W -n com.openride.app/.MainActivity --ez openride.noeffects true
+            sleep 12
+            adb exec-out screencap -p > /tmp/diag-noeffects.png
             adb shell am force-stop com.openride.app
-            adb shell am start -W -n com.openride.app/.MainActivity --ez openride.nav true
-            sleep 10
-            adb exec-out screencap -p > /tmp/diag-nav.png
+            adb shell am start -W -n com.openride.app/.MainActivity --ez openride.nosnackbar true
+            sleep 12
+            adb exec-out screencap -p > /tmp/diag-nosnackbar.png
             adb shell am force-stop com.openride.app
-            adb shell am start -W -n com.openride.app/.MainActivity --ez openride.screens true
-            sleep 10
-            adb exec-out screencap -p > /tmp/diag-screens.png
+            adb shell am start -W -n com.openride.app/.MainActivity --ez openride.staticstart true
+            sleep 12
+            adb exec-out screencap -p > /tmp/diag-staticstart.png
             adb shell am force-stop com.openride.app
             adb logcat -d -s OpenRide:* > /tmp/diag-logs.txt || true
             adb logcat -d > /tmp/diag-logcat.txt
@@ -121,12 +121,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: diag-layers
+          name: diag-bisect
           path: |
-            /tmp/diag-theme.png
-            /tmp/diag-vm.png
-            /tmp/diag-nav.png
-            /tmp/diag-screens.png
+            /tmp/diag-control.png
+            /tmp/diag-noeffects.png
+            /tmp/diag-nosnackbar.png
+            /tmp/diag-staticstart.png
             /tmp/diag-logs.txt
             /tmp/diag-logcat.txt
           if-no-files-found: ignore
