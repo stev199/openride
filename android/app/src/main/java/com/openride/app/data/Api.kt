@@ -23,6 +23,9 @@ object Api {
     var baseUrl: String = "http://10.0.2.2:3000"
     var token: String? = null
 
+    /** Public discovery file for the always-on demo backend (gh-pages). */
+    const val LIVE_URL_JSON = "https://stev199.github.io/openride/demo-live/api-url.json"
+
     val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -36,6 +39,33 @@ object Api {
 
     private fun <T> parse(body: String, deserializer: DeserializationStrategy<T>): T =
         json.decodeFromString(deserializer, body)
+
+    /**
+     * The demo backend runs on a GitHub Actions runner behind a rotating public
+     * tunnel URL (fresh every ~6h). The current URL is published at
+     * LIVE_URL_JSON; when the saved/default base becomes unreachable we re-read
+     * that file and retry once against the new URL.
+     */
+    private var liveUrlChecked = false
+
+    private fun refreshLiveUrl(): Boolean {
+        liveUrlChecked = true
+        return try {
+            val conn = URL(LIVE_URL_JSON).openConnection() as HttpURLConnection
+            conn.connectTimeout = 5_000
+            conn.readTimeout = 10_000
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            val newUrl = Regex("\"apiUrl\"\\s*:\\s*\"([^\"]+)\"").find(text)?.groupValues?.get(1)
+            if (newUrl != null && newUrl != baseUrl) {
+                Log.i("OpenRide.Api", "live backend moved: $baseUrl -> $newUrl")
+                baseUrl = newUrl
+                true
+            } else newUrl != null
+        } catch (e: Exception) {
+            Log.w("OpenRide.Api", "live URL lookup failed: ${e.message}")
+            false
+        }
+    }
 
     fun <T> request(
         method: String,
@@ -67,6 +97,10 @@ object Api {
         } catch (e: ApiException) {
             throw e
         } catch (e: Exception) {
+            // primary base unreachable -> the tunnel probably rotated; rediscover and retry once
+            if (!liveUrlChecked && refreshLiveUrl()) {
+                return request(method, path, body, deserializer)
+            }
             Log.w("OpenRide.Api", "request failed: ${e.message}")
             throw IOException("Network error: ${e.message}")
         } finally {

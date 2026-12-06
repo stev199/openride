@@ -24,7 +24,10 @@ android {
         }
         release {
             isMinifyEnabled = false
-            buildConfigField("String", "API_BASE", "\"https://openride.example.com\"")
+            // User build: the live demo tunnel rotates every ~6h. Api.kt resolves
+            // the current URL from the gh-pages discovery file (LIVE_URL_JSON)
+            // when this unreachable bootstrap base fails.
+            buildConfigField("String", "API_BASE", "\"https://openride-live.invalid\"")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
