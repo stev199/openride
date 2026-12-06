@@ -98,46 +98,35 @@ jobs:
             set -x
             curl -sf http://localhost:3000/api/health
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-            adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            adb logcat -c || true
-            adb shell am start -W -n com.openride.app/.MainActivity --ez openride.simple true
-            sleep 12
-            adb exec-out screencap -p > /tmp/canary-screen.png
-            adb logcat -d -s OpenRide:* > /tmp/canary-logs.txt || true
-            adb logcat -d > /tmp/canary-logcat.txt
+            adb shell am start -W -n com.openride.app/.MainActivity --ez openride.theme true
+            sleep 10
+            adb exec-out screencap -p > /tmp/diag-theme.png
             adb shell am force-stop com.openride.app
-            adb logcat -c || true
-            adb shell am start -W -n com.openride.app/.MainActivity
-            sleep 8
-            adb shell ps -A | grep openride > /tmp/pids.txt || true
-            APID=$(adb shell pidof com.openride.app | tr -d '\r\n ')
-            adb shell run-as com.openride.app kill -3 $APID || true
-            sleep 3
-            adb logcat -d > /tmp/stackdump-logcat.txt
-            adb exec-out screencap -p > /tmp/app-launch.png
-            adb exec-out uiautomator dump /dev/tty > /tmp/ui-hierarchy.xml || true
+            adb shell am start -W -n com.openride.app/.MainActivity --ez openride.vm true
+            sleep 10
+            adb exec-out screencap -p > /tmp/diag-vm.png
             adb shell am force-stop com.openride.app
-            adb shell am instrument -w -e clearPackageData true -e class com.openride.app.RiderFlowUiTest com.openride.app.test/com.openride.app.UiTestRunner > /tmp/rider-test.log 2>&1; tail -n 20 /tmp/rider-test.log
-            adb shell am instrument -w -e clearPackageData true -e class com.openride.app.DriverFlowUiTest com.openride.app.test/com.openride.app.UiTestRunner > /tmp/driver-test.log 2>&1; tail -n 20 /tmp/driver-test.log
-            adb exec-out screencap -p > /tmp/final-screen.png
-            adb logcat -d > /tmp/test-logcat.txt || true
-            grep -h "OK (\|FAILURES\|INSTRUMENTATION_FAILED" /tmp/rider-test.log /tmp/driver-test.log || true
+            adb shell am start -W -n com.openride.app/.MainActivity --ez openride.nav true
+            sleep 10
+            adb exec-out screencap -p > /tmp/diag-nav.png
+            adb shell am force-stop com.openride.app
+            adb shell am start -W -n com.openride.app/.MainActivity --ez openride.screens true
+            sleep 10
+            adb exec-out screencap -p > /tmp/diag-screens.png
+            adb shell am force-stop com.openride.app
+            adb logcat -d -s OpenRide:* > /tmp/diag-logs.txt || true
+            adb logcat -d > /tmp/diag-logcat.txt
 
       - name: Upload diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: diag-canary
+          name: diag-layers
           path: |
-            /tmp/canary-screen.png
-            /tmp/canary-logs.txt
-            /tmp/canary-logcat.txt
-            /tmp/stackdump-logcat.txt
-            /tmp/app-launch.png
-            /tmp/ui-hierarchy.xml
-            /tmp/rider-test.log
-            /tmp/driver-test.log
-            /tmp/final-screen.png
-            /tmp/test-logcat.txt
-            /tmp/pids.txt
+            /tmp/diag-theme.png
+            /tmp/diag-vm.png
+            /tmp/diag-nav.png
+            /tmp/diag-screens.png
+            /tmp/diag-logs.txt
+            /tmp/diag-logcat.txt
           if-no-files-found: ignore

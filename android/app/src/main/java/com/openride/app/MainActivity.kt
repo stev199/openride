@@ -39,22 +39,68 @@ class MainActivity : ComponentActivity() {
         android.util.Log.d("OpenRide", "MainActivity.onCreate start")
         super.onCreate(savedInstanceState)
         android.util.Log.d("OpenRide", "MainActivity.onCreate after super")
-        // Diagnostic canary: launch with --ez openride.simple true to compose a bare
-        // Text with no ViewModel / NavHost / custom fonts. If the canary renders but
-        // the normal UI doesn't, the fault is inside OpenRideApp's composition tree.
-        val canary = intent?.getBooleanExtra("openride.simple", false) == true
+        // Diagnostic canary modes (launch extras, for emulator render debugging):
+        //   --ez openride.simple  true -> bare Text (no theme/VM/NavHost)  [KNOWN GOOD]
+        //   --ez openride.theme   true -> theme + Manrope fonts, plain Text
+        //   --ez openride.vm      true -> theme + AppViewModel read, plain Text
+        //   --ez openride.nav     true -> theme + NavHost, one Text destination
+        //   --ez openride.screens true -> theme + NavHost + real screens (no VM)
+        val extra = intent?.extras
+        val canary = extra?.getBoolean("openride.simple", false) == true
+        val modeTheme = extra?.getBoolean("openride.theme", false) == true
+        val modeVm = extra?.getBoolean("openride.vm", false) == true
+        val modeNav = extra?.getBoolean("openride.nav", false) == true
+        val modeScreens = extra?.getBoolean("openride.screens", false) == true
         setContent {
-            if (canary) {
-                android.util.Log.d("OpenRide", "CANARY composing bare Text")
-                androidx.compose.material3.Text(
-                    "CANARY OK",
-                    color = androidx.compose.ui.graphics.Color.Black,
-                    fontSize = 30.sp,
-                )
-            } else {
-                android.util.Log.d("OpenRide", "MainActivity.setContent composing OpenRideApp")
-                OpenRideTheme {
-                    OpenRideApp()
+            when {
+                canary -> {
+                    android.util.Log.d("OpenRide", "CANARY composing bare Text")
+                    androidx.compose.material3.Text(
+                        "CANARY OK",
+                        color = androidx.compose.ui.graphics.Color.Black,
+                        fontSize = 30.sp,
+                    )
+                }
+                modeTheme -> {
+                    android.util.Log.d("OpenRide", "DIAG composing: theme+fonts only")
+                    OpenRideTheme {
+                        androidx.compose.material3.Text("THEME OK", fontFamily = com.openride.app.ui.theme.Manrope, style = com.openride.app.ui.theme.MonoType.title)
+                    }
+                }
+                modeVm -> {
+                    android.util.Log.d("OpenRide", "DIAG composing: theme + AppViewModel")
+                    OpenRideTheme {
+                        val vm: AppViewModel = viewModel()
+                        androidx.compose.material3.Text("VM OK name=${vm.user?.name ?: "none"}", fontFamily = com.openride.app.ui.theme.Manrope, style = com.openride.app.ui.theme.MonoType.bodyStrong)
+                    }
+                }
+                modeNav -> {
+                    android.util.Log.d("OpenRide", "DIAG composing: theme + NavHost single destination")
+                    OpenRideTheme {
+                        val nav = androidx.navigation.compose.rememberNavController()
+                        androidx.navigation.compose.NavHost(navController = nav, startDestination = Routes.LOGIN) {
+                            androidx.navigation.compose.composable(Routes.LOGIN) {
+                                androidx.compose.material3.Text("NAV OK", fontFamily = com.openride.app.ui.theme.Manrope, style = com.openride.app.ui.theme.MonoType.title)
+                            }
+                        }
+                    }
+                }
+                modeScreens -> {
+                    android.util.Log.d("OpenRide", "DIAG composing: theme + NavHost + real screens (no VM)")
+                    OpenRideTheme {
+                        val nav = androidx.navigation.compose.rememberNavController()
+                        androidx.navigation.compose.NavHost(navController = nav, startDestination = Routes.LOGIN) {
+                            androidx.navigation.compose.composable(Routes.LOGIN) {
+                                LoginScreen(vm = viewModel(), onLoggedIn = { })
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    android.util.Log.d("OpenRide", "MainActivity.setContent composing OpenRideApp")
+                    OpenRideTheme {
+                        OpenRideApp()
+                    }
                 }
             }
         }
