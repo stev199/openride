@@ -40,48 +40,70 @@ jobs:
           done
           echo "--- backend up ---"
 
-      - name: Start cloudflared quick-tunnel
+      - name: Start public tunnel (localhost.run, cloudflared fallback)
         run: |
-          # NB: linux-amd64 ships as a raw binary (the .tgz asset 404s)
-          curl -fsSL -o /tmp/cloudflared \
-            "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
-          chmod +x /tmp/cloudflared
-          nohup /tmp/cloudflared tunnel --url http://localhost:3000 --no-autoupdate > /tmp/tunnel.log 2>&1 &
-          for i in $(seq 1 90); do
-            URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/tunnel.log | head -1 || true)
+          URL=""
+          # --- primary: localhost.run SSH reverse tunnel (works from datacenter IPs) ---
+          for attempt in 1 2 3; do
+            pkill -f "ssh.*localhost.run" 2>/dev/null || true
+            nohup ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 \
+              -o ExitOnForwardFailure=yes -R 80:localhost:3000 nokey@localhost.run > /tmp/tunnel.log 2>&1 &
+            sleep 12
+            URL=$(grep -oE 'https://[a-z0-9-]+\.lhr\.life' /tmp/tunnel.log | head -1 || true)
             [ -n "$URL" ] && break
-            sleep 2
+            echo "localhost.run attempt $attempt failed:"
+            tail -3 /tmp/tunnel.log
           done
-          if [ -z "$URL" ]; then echo "no tunnel URL"; cat /tmp/tunnel.log; exit 1; fi
+          # --- fallback: cloudflared quick tunnel (often 429s on runner IPs) ---
+          if [ -z "$URL" ]; then
+            echo "trying cloudflared fallback..."
+            curl -fsSL -o /tmp/cloudflared \
+              "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
+            chmod +x /tmp/cloudflared
+            nohup /tmp/cloudflared tunnel --url http://localhost:3000 --no-autoupdate > /tmp/tunnel.log 2>&1 &
+            for i in $(seq 1 90); do
+              URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/tunnel.log | head -1 || true)
+              [ -n "$URL" ] && break
+              sleep 2
+            done
+          fi
+          if [ -z "$URL" ]; then echo "no tunnel URL from either provider"; cat /tmp/tunnel.log; exit 1; fi
           echo "TUNNEL_URL=$URL" >> "$GITHUB_ENV"
-          # first health check sometimes races tunnel readiness; retry a few times
+          # wait for the tunnel to actually serve
           ok=0
-          for i in $(seq 1 10); do
+          for i in $(seq 1 12); do
             if curl -sf --max-time 20 "$URL/api/health"; then ok=1; break; fi
             sleep 5
           done
           [ "$ok" = "1" ] || { echo "tunnel never became healthy"; cat /tmp/tunnel.log; exit 1; }
 
+      - name: Keep tunnel alive (ssh must be re-checked; cloudflared self-heals)
+        run: |
+          # localhost.run free tunnels drop after ~1h without traffic; ping our
+          # own health endpoint every 4 minutes to keep it warm.
+          END=$(( $(date +%s) + 20400 ))   # ~5h40m of serving after startup
+          while [ "$(date +%s)" -lt "$END" ]; do
+            sleep 240
+            if ! curl -sf --max-time 20 "$TUNNEL_URL/api/health" > /dev/null; then
+              echo "WARN: tunnel unhealthy at $(date -u +%FT%TZ) — restarting ssh"
+              pkill -f "ssh.*localhost.run" 2>/dev/null || true
+              sleep 2
+              nohup ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 \
+                -o ExitOnForwardFailure=yes -R 80:localhost:3000 nokey@localhost.run >> /tmp/tunnel.log 2>&1 || true
+            fi
+          done
+
       - name: Publish URL to gh-pages (demo-live/api-url.json)
         run: |
           git config user.name "openride-demo-bot"
           git config user.email "actions@users.noreply.github.com"
-          git fetch origin gh-pages --depth=1 || git checkout --orphan gh-pages || true
-          git checkout gh-pages 2>/dev/null || { git checkout --orphan gh-pages; git rm -rf . ; }
+          git fetch origin gh-pages --depth=1 || true
+          git checkout gh-pages 2>/dev/null || { git checkout --orphan gh-pages; git rm -rf . || true; }
           mkdir -p demo-live
           printf '{"apiUrl":"%s","updated":"%s"}\n' "$TUNNEL_URL" "$(date -u +%FT%TZ)" > demo-live/api-url.json
           git add demo-live/api-url.json
           git commit -m "demo: update live backend URL" || echo "no change"
           git push origin gh-pages
-
-      - name: Keep serving (blocks until timeout window)
-        run: |
-          END=$(( $(date +%s) + 20700 ))   # 5h45m total; ~5h35m here after startup
-          while [ "$(date +%s)" -lt "$END" ]; do
-            sleep 300
-            curl -sf --max-time 15 "$TUNNEL_URL/api/health" > /dev/null \
-              || echo "WARN: health check failed at $(date -u +%FT%TZ)"
-          done
 
       - name: Re-trigger next run (best effort; the 6h cron is the real safety net)
         if: always()
