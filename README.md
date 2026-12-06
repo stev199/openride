@@ -4,12 +4,24 @@ An Uber-like ride-hailing system built end-to-end: **native Android app (rider +
 
 Built from the "Ride anywhere. Even offline." rider UI design (Mono UI kit: Manrope, 4/8dp grid, 32/20/18dp radii, light-first).
 
+## 🟢 Live demo (always on)
+
+| What | Where |
+| --- | --- |
+| **Backend API + admin dashboard** | `https://<current-tunnel>.trycloudflare.com` — the URL rotates every ~6h; **the current one is always published at [`demo-live/api-url.json`](demo-live/api-url.json)** (served on [GitHub Pages](https://stev199.github.io/openride/demo-live/api-url.json)) |
+| **Admin dashboard (static mirror)** | https://stev199.github.io/openride/admin/ — needs the live API; open it and it uses the discovery file too |
+| **User APK** | Actions artifact `openride-debug-apk` → `OpenRide-demo.apk` (release API config, debug-signed, side-loadable) |
+
+The demo backend runs **on a GitHub Actions runner** (workflow [`demo-backend-live.yml`](.github/workflows/demo-backend-live.yml)): each run serves for ~5¾ hours behind a cloudflared quick-tunnel, publishes its URL to this repo (which Pages serves), then the 6h cron schedule starts the next run. The Android app resolves the current URL automatically from the discovery file, so the APK keeps working across rotations. Demo login: any phone number, e.g. **+213 555 010 101** (OTP auto-fills in dev mode). Admin: `admin` / `openride`.
+
+> Note: the tunnel URL is rate-limited by Cloudflare occasionally; if the API is briefly down, the next scheduled run restores it within ~6 hours.
+
 ## What's inside
 
 | Part | Stack | Where |
 | --- | --- | --- |
 | Android app (rider + driver) | Kotlin, Jetpack Compose, Material 3, osmdroid (OSM maps), kotlinx.serialization | [`android/`](android/) |
-| Backend API | Node.js 20, Express, SQLite (better-sqlite3), JWT, OTP auth | [`backend/`](backend/) |
+| Backend API | Node.js 20+, Express, SQLite (built-in `node:sqlite`, falls back to better-sqlite3), JWT, OTP auth | [`backend/`](backend/) |
 | Admin dashboard | Vanilla HTML/CSS/JS + Leaflet (OSM), no build step | [`admin/`](admin/) |
 | CI | GitHub Actions: build APK, unit tests, **instrumented UI tests on a real Android emulator**, API integration tests, admin Playwright tests | [`.github/workflows/`](.github/workflows/) |
 
