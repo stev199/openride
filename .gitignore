@@ -1,11 +1,5 @@
-node_modules/
-db/
-*.log
-dist/
-.env
-.DS_Store
-local.properties
-*.jks
-*.keystore
-
-local.properties
+skills/
+download/
+upload/
+docs/
+*.env
