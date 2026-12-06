@@ -25,7 +25,12 @@ val Success = Color(0xFF1E7E34)
 val Danger = Color(0xFFC0392B)
 val Warn = Color(0xFFB26A00)
 
-val Manrope = FontFamily(Font(R.font.manrope))
+val Manrope = FontFamily(
+    Font(R.font.manrope_regular, FontWeight.Normal),
+    Font(R.font.manrope_medium, FontWeight.Medium),
+    Font(R.font.manrope_bold, FontWeight.Bold),
+    Font(R.font.manrope_extrabold, FontWeight.ExtraBold),
+)
 
 // Type scale: Display 44/800, Title 26/800, Body strong 17/700, Body 15/500, Caption 13/500
 object MonoType {

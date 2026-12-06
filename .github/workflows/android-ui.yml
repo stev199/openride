@@ -91,7 +91,8 @@ jobs:
             adb exec-out screencap -p > /tmp/final-screen.png
             adb logcat -d > /tmp/test-logcat.txt || true
             grep -h "OK (\|FAILURES\|INSTRUMENTATION_FAILED" /tmp/rider-test.log /tmp/driver-test.log || true
-            test "$(cat /tmp/rider-exit)" = 0 && test "$(cat /tmp/driver-exit)" = 0
+            grep -q "OK (" /tmp/rider-test.log
+            grep -q "OK (" /tmp/driver-test.log
 
       - name: Upload diagnostics
         if: always()
