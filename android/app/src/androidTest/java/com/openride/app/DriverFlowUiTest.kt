@@ -81,26 +81,51 @@ class DriverFlowUiTest {
         // The persisted screen may be ANY tab (home/wallet/activity/account) or
         // the ride screen; the bottom nav is present on all of them.
         val s = System.currentTimeMillis()
+        var onLoginScreen = false
         while (System.currentTimeMillis() - s < 25000) {
             try {
-                if (composeRule.onAllNodesWithText("Ride anywhere.").fetchSemanticsNodes().isNotEmpty()) break
+                if (composeRule.onAllNodesWithText("Ride anywhere.").fetchSemanticsNodes().isNotEmpty()) {
+                    onLoginScreen = true
+                    break
+                }
                 if (composeRule.onAllNodesWithText("Where are we going?").fetchSemanticsNodes().isNotEmpty()) {
                     composeRule.onNodeWithText("Account").performClick()
                     waitForText("Log out")
                     composeRule.onNodeWithText("Log out").performClick()
                     waitForTextExists("Ride anywhere.")
+                    onLoginScreen = true
                     break
                 }
                 // app may have restored directly into a ride-in-progress screen
                 if (composeRule.onAllNodesWithText("Trip completed", substring = true).fetchSemanticsNodes().isNotEmpty()) {
                     composeRule.onNodeWithText("Done").performClick()
                     continue
-                }            } catch (_: AssertionError) { /* compose root not ready yet */ }
+                }
+            } catch (_: AssertionError) { /* compose root not ready yet */ }
             composeRule.runOnIdle { }
             Thread.sleep(250)
         }
-        // Ensure we are on the login screen before typing the phone number.
-        waitForTextExists("Ride anywhere.")
+        // Tolerate a slow logout: settle on EITHER the login page or home.
+        val settleStart = System.currentTimeMillis()
+        while (System.currentTimeMillis() - settleStart < 20000) {
+            try {
+                val login = composeRule.onAllNodesWithText("Ride anywhere.").fetchSemanticsNodes().isNotEmpty()
+                val home = composeRule.onAllNodesWithText("Where are we going?").fetchSemanticsNodes().isNotEmpty()
+                if (login) { onLoginScreen = true; break }
+                if (home) { onLoginScreen = false; break }
+            } catch (_: AssertionError) { }
+            composeRule.runOnIdle { }
+            Thread.sleep(250)
+        }
+        // If we still ended up logged in (logout raced), force it before typing.
+        if (!onLoginScreen) {
+            try {
+                composeRule.onNodeWithText("Account").performClick()
+                waitForText("Log out")
+                composeRule.onNodeWithText("Log out").performClick()
+                waitForTextExists("Ride anywhere.")
+            } catch (_: AssertionError) { /* already on login screen */ }
+        }
         val driverPhone = "+21355588" + (System.currentTimeMillis() % 1000000).toString().padStart(6, '0').take(6)
         composeRule.onNodeWithTag("phoneField").performTextInput(driverPhone.removePrefix("+213"))
         composeRule.onNodeWithText("Continue").performClick()

@@ -76,7 +76,7 @@ fun WalletScreen(vm: AppViewModel, onBack: () -> Unit) {
                         Text("${formatDate(tx.createdAt)} · ${if (tx.type == "send") "PIN confirmed" else tx.type.replaceFirstChar { it.uppercase() }}", fontFamily = Manrope, style = MonoType.caption, color = Muted)
                     }
                     Text(
-                        (if (tx.points >= 0) "+" else "") + "%,d pts".format(tx.points),
+                        (if (tx.points >= 0) "+" else "") + "%,d pts".format(tx.pointsInt),
                         fontFamily = Manrope,
                         style = MonoType.bodyStrong,
                         color = if (tx.points >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,

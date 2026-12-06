@@ -103,10 +103,14 @@ data class Message(
 data class WalletTx(
     val id: Long,
     val type: String,
-    val points: Int,
+    // Backend stores REAL (e.g. -20.40 from seeded ride history); accept both
+    // integer and decimal JSON numbers and round to whole points.
+    val points: Double,
     val note: String,
     @SerialName("created_at") val createdAt: Long,
-)
+) {
+    val pointsInt: Int get() = points.toInt()
+}
 
 // Response wrappers
 @Serializable data class OtpResponse(val sent: Boolean, val otp: String? = null)
