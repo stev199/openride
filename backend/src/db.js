@@ -1,6 +1,19 @@
-import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+
+// Use Node's built-in SQLite (node:sqlite, Node >= 22.5) when available —
+// it deploys anywhere without native compilation. Fall back to better-sqlite3
+// (identical API for what we use) on older Node.
+const hasNodeSqlite = (() => {
+  try { return !!process.getBuiltinModule?.('node:sqlite'); } catch { return false; }
+})();
+
+function betterSqlite3() {
+  return require('better-sqlite3');
+}
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -115,9 +128,19 @@ CREATE INDEX IF NOT EXISTS idx_tx_user ON wallet_tx(user_id);
 
 export function openDb(dbPath) {
   if (dbPath !== ':memory:') fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-  const db = new Database(dbPath);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
+  let db;
+  if (hasNodeSqlite) {
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+    db = new DatabaseSync(dbPath);
+    db.exec('PRAGMA journal_mode = WAL');
+    db.exec('PRAGMA foreign_keys = ON');
+  } else {
+    // Dynamic import keeps better-sqlite3 out of the deploy stage entirely.
+    const Database = betterSqlite3();
+    db = new Database(dbPath);
+    db.pragma('journal_mode = WAL');
+    db.pragma('foreign_keys = ON');
+  }
   db.exec(SCHEMA);
   return db;
 }
