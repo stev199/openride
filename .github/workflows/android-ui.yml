@@ -41,9 +41,26 @@ jobs:
           sleep 2
           curl -sf http://localhost:3000/api/health
 
-      - name: Pre-download Gradle deps (while emulator boots image pulls)
+      # Build BEFORE the emulator boots: cold-cache Gradle against Maven Central
+      # gets rate-limited (429); retrying here keeps the failure visible and the
+      # emulator step network-free. connectedDebugAndroidTest is NOT used because
+      # it re-runs a Gradle build (same 429 risk) while the emulator is already up.
+      - name: Build app + test APKs (retry on Maven 429)
         working-directory: android
-        run: ./gradlew dependencies || true
+        run: |
+          for i in 1 2 3; do
+            if ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon; then
+              echo "BUILD OK on attempt $i"; exit 0
+            fi
+            echo "Gradle attempt $i failed (often Maven Central 429) — retrying in 60s"
+            sleep 60
+          done
+          echo "Gradle build failed 3 times"; exit 1
+
+      - name: Verify APKs exist
+        run: |
+          ls -la android/app/build/outputs/apk/debug/*.apk
+          ls -la android/app/build/outputs/apk/androidTest/debug/*.apk
 
       - name: Run instrumented UI tests
         uses: reactivecircus/android-emulator-runner@v2
@@ -54,19 +71,56 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
+            set -x
             adb reverse tcp:3000 tcp:3000 || true
-            curl -sf http://10.0.2.2:3000/api/health || curl -sf http://localhost:3000/api/health
-            # --- diagnostic: install app, launch it, capture logcat + screenshot BEFORE tests ---
-            adb install -r android/app/build/outputs/apk/debug/app-debug.apk || true
-            adb logcat -c || true
-            adb shell am start -n com.openride.app/.MainActivity || true
-            sleep 12
-            adb exec-out screencap -p > /tmp/app-launch.png || true
-            adb logcat -d > /tmp/app-launch-logcat.txt || true
-            adb shell am force-stop com.openride.app || true
-            # --- run the instrumented tests ---
-            cd android && ./gradlew connectedDebugAndroidTest --stacktrace || (adb exec-out screencap -p > /tmp/fail-screen.png; adb logcat -d > /tmp/test-logcat.txt; exit 1)
-            adb exec-out screencap -p > /tmp/success-screen.png || true
+            curl -sf http://10.0.2.2:3000/api/health
+
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+
+            # smoke test: launch the app itself before instrumented tests
+            adb logcat -c
+            adb shell am start -W -n com.openride.app/.MainActivity
+            sleep 15
+            adb exec-out screencap -p > /tmp/app-launch.png
+            adb logcat -d > /tmp/app-launch-logcat.txt
+            adb shell am force-stop com.openride.app
+
+            # run tests directly via am instrument (no Gradle, no network needed)
+            adb shell am instrument -w -r -e clearPackageData true \
+              -e class com.openride.app.RiderFlowUiTest \
+              com.openride.app.test/com.openride.app.UiTestRunner > /tmp/rider-test.log || RFAIL=1
+            adb shell am instrument -w -r -e clearPackageData true \
+              -e class com.openride.app.DriverFlowUiTest \
+              com.openride.app.test/com.openride.app.UiTestRunner > /tmp/driver-test.log || RFAIL=1
+            adb exec-out screencap -p > /tmp/final-screen.png
+
+            # parse results out of the instrumentation output
+            python3 - <<'EOF'
+            import re, sys
+            failed = 0
+            for name, path in [("rider", "/tmp/rider-test.log"), ("driver", "/tmp/driver-test.log")]:
+                try:
+                    txt = open(path).read()
+                except FileNotFoundError:
+                    print(f"{name}: log missing"); failed = 1; continue
+                m = re.search(r"Time: .*|OK \((\d+) tests?\)", txt)
+                ok = re.search(r"^OK \((\d+) tests?\)", txt, re.M)
+                errs = re.findall(r"^FAILURES!!!|^There were (\d+) failures:", txt, re.M)
+                status = "PASS" if ok and not errs else "FAIL"
+                print(f"{name}: {status} ({ok.group(1) if ok else '?'} tests)")
+                for line in txt.splitlines():
+                    if line.startswith(("INSTRUMENTATION_STATUS: stack=", "INSTRUMENTATION_FAILED")) or "failed=" in line.lower() and "INSTRUMENTATION_STATUS" in line:
+                        print(line[:400])
+                if status == "FAIL":
+                    failed = 1
+            sys.exit(failed)
+            EOF
+            RC=$?
+            if [ "$RFAIL" = "1" ] || [ $RC -ne 0 ]; then
+              adb logcat -d > /tmp/test-logcat.txt
+              exit 1
+            fi
 
       - name: Upload diagnostics
         if: always()
@@ -76,19 +130,10 @@ jobs:
           path: |
             /tmp/app-launch.png
             /tmp/app-launch-logcat.txt
-            /tmp/fail-screen.png
+            /tmp/rider-test.log
+            /tmp/driver-test.log
+            /tmp/final-screen.png
             /tmp/test-logcat.txt
-            /tmp/success-screen.png
-          if-no-files-found: ignore
-
-      - name: Upload screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: emulator-screenshots
-          path: |
-            /tmp/fail-screen.png
-            /tmp/success-screen.png
           if-no-files-found: ignore
 
       - name: Emulator logs on failure
@@ -104,15 +149,5 @@ jobs:
         with:
           name: ui-test-results
           path: |
-            android/app/build/reports/androidTests/
-            android/app/build/outputs/androidTest-results/
             backend/server.log
-          if-no-files-found: warn
-
-      - name: Always upload test results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: connected-test-xml
-          path: android/app/build/outputs/androidTest-results/connected/**/*.xml
           if-no-files-found: warn
