@@ -9,6 +9,8 @@ jobs:
   build-and-unit:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write   # needed to publish the demo-latest APK release
     steps:
       - uses: actions/checkout@v4
 
