@@ -76,22 +76,10 @@ jobs:
             sleep 5
           done
           [ "$ok" = "1" ] || { echo "tunnel never became healthy"; cat /tmp/tunnel.log; exit 1; }
-
-      - name: Keep tunnel alive (ssh must be re-checked; cloudflared self-heals)
-        run: |
-          # localhost.run free tunnels drop after ~1h without traffic; ping our
-          # own health endpoint every 4 minutes to keep it warm.
-          END=$(( $(date +%s) + 20400 ))   # ~5h40m of serving after startup
-          while [ "$(date +%s)" -lt "$END" ]; do
-            sleep 240
-            if ! curl -sf --max-time 20 "$TUNNEL_URL/api/health" > /dev/null; then
-              echo "WARN: tunnel unhealthy at $(date -u +%FT%TZ) — restarting ssh"
-              pkill -f "ssh.*localhost.run" 2>/dev/null || true
-              sleep 2
-              nohup ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 \
-                -o ExitOnForwardFailure=yes -R 80:localhost:3000 nokey@localhost.run >> /tmp/tunnel.log 2>&1 || true
-            fi
-          done
+          # surface the URL in the job summary (it is masked in plain logs)
+          echo "### Live demo backend" >> "$GITHUB_STEP_SUMMARY"
+          echo "Public API: $TUNNEL_URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "Admin dashboard: $TUNNEL_URL/admin/" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish URL to gh-pages (demo-live/api-url.json)
         run: |
@@ -104,6 +92,22 @@ jobs:
           git add demo-live/api-url.json
           git commit -m "demo: update live backend URL" || echo "no change"
           git push origin gh-pages
+
+      - name: Keep serving until the timeout window closes
+        run: |
+          # localhost.run free tunnels drop after ~1h without traffic; ping our
+          # own health endpoint every 4 minutes to keep it warm.
+          END=$(( $(date +%s) + 20000 ))   # ~5h30m of serving after startup
+          while [ "$(date +%s)" -lt "$END" ]; do
+            sleep 240
+            if ! curl -sf --max-time 20 "$TUNNEL_URL/api/health" > /dev/null; then
+              echo "WARN: tunnel unhealthy at $(date -u +%FT%TZ) — restarting ssh"
+              pkill -f "ssh.*localhost.run" 2>/dev/null || true
+              sleep 2
+              nohup ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 \
+                -o ExitOnForwardFailure=yes -R 80:localhost:3000 nokey@localhost.run >> /tmp/tunnel.log 2>&1 || true
+            fi
+          done
 
       - name: Re-trigger next run (best effort; the 6h cron is the real safety net)
         if: always()
