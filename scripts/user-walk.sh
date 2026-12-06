@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# User-journey walk of the OpenRide app on the CI emulator (v2).
-# Taps elements BY VISIBLE TEXT or BY CLASS (uiautomator dump), screenshots
-# every step, records what it found. v2 fixes: tap the EditText itself (v1
-# tapped a coordinate below the field so text went nowhere), close the IME
-# with ESC before reading button state, tap the driver Switch by class.
+# User-journey walk of the OpenRide app on the CI emulator (v3).
+# v3 fixes: BACK (keyevent 4) closes the soft keyboard — ESC did not;
+# tap_text SCROLLS to bring off-screen elements into view (640px screen
+# with a focused field pushes buttons below the fold);
+# OTP is fetched from the DEV_MODE backend when not auto-filled.
 set -uo pipefail
 
 OUT=/tmp/walk
@@ -18,7 +18,18 @@ note() { echo "[$(date -u +%T)] $*" | tee -a "$LOG"; }
 
 dump_ui() { adb exec-out uiautomator dump /dev/tty 2>/dev/null > /tmp/ui.xml; }
 
-find_text_center() { # $1 = exact visible text; echoes "x y"
+ui_texts() { # echoes all visible texts, one per line
+  python3 - <<'PY'
+import re
+xml = open('/tmp/ui.xml', encoding='utf-8', errors='replace').read()
+seen = []
+for t in re.findall(r'text="([^"]{1,80})"', xml):
+    if t and t not in seen: seen.append(t)
+print('\n'.join(seen))
+PY
+}
+
+find_text_center() { # $1 = exact text; echoes "x y" (dumps first)
   dump_ui
   python3 - "$1" <<'PY'
 import re, sys
@@ -37,7 +48,7 @@ for m in re.finditer(r'<node[^>]*?/?>', xml):
 PY
 }
 
-find_edittext_center() { # $1 = 0-based index of EditText; echoes "x y"
+find_edittext_center() { # $1 = 0-based index
   dump_ui
   python3 - "${1:-0}" <<'PY'
 import re, sys
@@ -70,7 +81,7 @@ for m in re.finditer(r'<node[^>]*?/?>', xml):
 PY
 }
 
-find_switch_center() { # echoes "x y" of the first Switch
+find_switch_center() {
   dump_ui
   python3 - <<'PY'
 import re
@@ -83,22 +94,30 @@ for m in re.finditer(r'<node[^>]*class="android.widget.Switch"[^>]*>', xml):
 PY
 }
 
+# tap text; if not found, scroll down in steps and retry; scrolls back up after
 tap_text() { # $1 = text, $2 = wait-after (default 2)
-  local text="$1" wait="${2:-2}" x y
-  for i in 1 2 3 4 5; do
+  local text="$1" wait="${2:-2}" x y scrolled=0
+  for i in 1 2 3; do
     read -r x y <<< "$(find_text_center "$text")"
     if [ -n "${x:-}" ] && [ -n "${y:-}" ]; then
       adb shell input tap "$x" "$y"
       sleep "$wait"
+      # scroll back to top for the next lookup
+      adb shell input swipe 160 200 160 550 300
+      sleep 1
       return 0
     fi
+    # not visible: scroll down and retry
+    adb shell input swipe 160 500 160 150 300
     sleep 1
+    scrolled=1
   done
+  [ "$scrolled" = "1" ] && { adb shell input swipe 160 500 160 550 300; sleep 1; } # scroll back up
   note "MISS: could not find text '$text' to tap"
   return 1
 }
 
-wait_text() { # $1 = text, $2 = timeout seconds (default 15)
+wait_text() { # $1 = text, $2 = timeout (default 15)
   local text="$1" t="${2:-15}" waited=0
   while [ "$waited" -lt "$t" ]; do
     if [ -n "$(find_text_center "$text")" ]; then return 0; fi
@@ -118,28 +137,21 @@ snap() {
 
 page_text() {
   dump_ui
-  python3 - <<'PY'
-import re
-xml = open('/tmp/ui.xml', encoding='utf-8', errors='replace').read()
-seen = []
-for t in re.findall(r'text="([^"]{1,60})"', xml):
-    if t and t not in seen: seen.append(t)
-print(' | '.join(seen[:40]))
-PY
+  ui_texts | paste -sd ' | ' -
 }
 
-type_into_field() { # $1=x $2=y $3=text: tap field, wait IME, type, close IME
+type_into_field() { # $1=x $2=y $3=text: tap, wait IME, type, close IME with BACK
   adb shell input tap "$1" "$2"
   sleep 2
   adb shell input text "$3"
   sleep 1
-  adb shell input keyevent 111  # ESC dismisses the soft keyboard
+  adb shell input keyevent 4    # BACK closes the soft keyboard
   sleep 1
 }
 
 # ---------- start ----------
 
-note "=== OpenRide user walk v2 start ==="
+note "=== OpenRide user walk v3 start ==="
 adb shell am force-stop com.openride.app
 adb shell am start -W -n com.openride.app/.MainActivity
 sleep 8
@@ -153,21 +165,21 @@ else
   note "OK: Continue disabled with empty phone"
 fi
 
-# type the phone number into the actual EditText
+# type phone
 read -r FX FY <<< "$(find_edittext_center 0)"
-if [ -z "${FX:-}" ]; then note "FATAL: no EditText found on login screen"; exit 1; fi
+if [ -z "${FX:-}" ]; then note "FATAL: no EditText on login screen"; exit 1; fi
 type_into_field "$FX" "$FY" "555010101"
 snap "phone-typed"
-note "after typing: Continue clickable: $(is_clickable "Continue")"
+note "after typing+BACK: Continue clickable: $(is_clickable "Continue")"
 if [ "$(is_clickable "Continue")" != "true" ]; then
-  note "BUG: Continue still disabled after typing valid phone"
+  note "BUG: Continue still disabled/hidden after typing valid phone"
 fi
 
 tap_text "Continue" 4
 snap "otp"
 note "OTP: $(page_text)"
 
-wait_text "Verify" 10
+# OTP screen: two fields (code, name). Code auto-fills in demo; Verify must be clickable
 if [ "$(is_clickable "Verify")" != "true" ]; then
   note "OTP not auto-filled; fetching dev OTP from backend"
   OTP=$(curl -s -X POST http://localhost:3000/api/auth/request-otp -H 'Content-Type: application/json' -d '{"phone":"+213555010101"}' | python3 -c "import json,sys; print(json.load(sys.stdin).get('otp',''))" 2>/dev/null)
@@ -175,6 +187,7 @@ if [ "$(is_clickable "Verify")" != "true" ]; then
     note "dev otp: $OTP"
     read -r OX OY <<< "$(find_edittext_center 0)"
     [ -n "${OX:-}" ] && type_into_field "$OX" "$OY" "$OTP"
+    note "after OTP typed: Verify clickable: $(is_clickable "Verify")"
   fi
 fi
 tap_text "Verify" 6
@@ -199,15 +212,16 @@ note "CHOOSE RIDE: $(page_text)"
 if ! tap_text "Request Economy" 5; then
   note "fallback: any Request* button"
   dump_ui
-  COORD=$(python3 -c "
+  COORD=$(python3 - <<'PY'
 import re
-xml = open('/tmp/ui.xml').read()
+xml = open('/tmp/ui.xml', encoding='utf-8', errors='replace').read()
 for m in re.finditer(r'<node[^>]*?/?>', xml):
-    t = re.search(r'text=\"(Request[^\"]*)\"', m.group(0))
+    t = re.search(r'text="(Request[^"]*)"', m.group(0))
     if t:
-        b = re.search(r'bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', m.group(0))
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', m.group(0))
         if b: print((int(b.group(1))+int(b.group(3)))//2, (int(b.group(2))+int(b.group(4)))//2); break
-")
+PY
+)
   if [ -n "${COORD:-}" ]; then
     read -r RX RY <<< "$COORD"
     adb shell input tap "$RX" "$RY"
@@ -255,7 +269,7 @@ note "AFTER REDEEM: $(page_text)"
 tap_text "Send" 2
 snap "send-dialog"
 note "SEND DIALOG: $(page_text)"
-adb shell input tap 160 80   # tap outside to close
+adb shell input keyevent 4   # close dialog via back
 sleep 2
 
 # account
@@ -303,7 +317,6 @@ tap_text "Add car & start" 5
 snap "driver-home"
 note "DRIVER HOME: $(page_text)"
 
-# go online: tap the Switch by class
 read -r SX SY <<< "$(find_switch_center)"
 if [ -n "${SX:-}" ]; then
   adb shell input tap "$SX" "$SY"
@@ -330,5 +343,5 @@ snap "logged-out"
 wait_text "Ride anywhere." 10
 note "LOGGED OUT: $(page_text)"
 
-note "=== walk v2 finished: $STEPS screenshots ==="
+note "=== walk v3 finished: $STEPS screenshots ==="
 exit 0
