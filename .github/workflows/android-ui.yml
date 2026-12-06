@@ -90,7 +90,9 @@ jobs:
             tail -n 30 /tmp/rider-test.log
             # Fresh db + restart the backend between classes: rider tests leave
             # history rows / sessions that would otherwise leak into driver tests.
-            pkill -f "node src/server.js" || true
+            # (kill by port owner, NOT pkill -f: the pattern would match this very
+            # script's command line and kill the runner step itself)
+            node -e "const{execSync}=require('child_process');try{const pid=execSync('lsof -t -i:3000').toString().trim();if(pid)process.kill(Number(pid),'SIGTERM')}catch{}" || true
             sleep 1
             cd backend && node seed.js && (nohup node src/server.js > /tmp/server.log 2>&1 &) && cd ..
             for i in $(seq 1 30); do curl -sf http://localhost:3000/api/health && break; sleep 1; done

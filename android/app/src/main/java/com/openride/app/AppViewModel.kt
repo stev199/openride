@@ -28,6 +28,13 @@ import kotlinx.coroutines.withContext
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SessionStore(app)
 
+    init {
+        // Release builds bootstrap from an unreachable placeholder base and let
+        // Api discover the live demo tunnel URL. Debug builds (CI emulator, local
+        // dev) keep the configured base — discovery must never redirect them.
+        Api.allowDiscovery = !BuildConfig.DEBUG
+    }
+
     var token by mutableStateOf<String?>(null)
         private set
     var user by mutableStateOf<User?>(null)

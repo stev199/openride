@@ -23,6 +23,9 @@ object Api {
     var baseUrl: String = "http://10.0.2.2:3000"
     var token: String? = null
 
+    /** Set to true by release builds to enable live-URL discovery on failure. */
+    var allowDiscovery: Boolean? = null
+
     /** Public discovery file for the always-on demo backend (gh-pages). */
     const val LIVE_URL_JSON = "https://stev199.github.io/openride/demo-live/api-url.json"
 
@@ -50,6 +53,10 @@ object Api {
 
     private fun refreshLiveUrl(): Boolean {
         liveUrlChecked = true
+        // Only release builds bootstrap from the placeholder base and need
+        // discovery. Debug builds always use the configured base (CI emulator
+        // uses 10.0.2.2) and must never be redirected to the public demo.
+        if (allowDiscovery != true) return false
         return try {
             val conn = URL(LIVE_URL_JSON).openConnection() as HttpURLConnection
             conn.connectTimeout = 5_000
