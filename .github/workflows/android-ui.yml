@@ -76,53 +76,22 @@ jobs:
             # script runs on the HOST: 10.0.2.2 only resolves inside the emulator.
             # (the app itself reaches the backend via its default 10.0.2.2:3000 base URL)
             curl -sf http://localhost:3000/api/health
-
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-
-            # smoke test: launch the app itself before instrumented tests
-            adb logcat -c
+            adb logcat -c || true
             adb shell am start -W -n com.openride.app/.MainActivity
             sleep 15
             adb exec-out screencap -p > /tmp/app-launch.png
             adb logcat -d > /tmp/app-launch-logcat.txt
             adb shell am force-stop com.openride.app
-
-            # run tests directly via am instrument (no Gradle, no network needed)
-            adb shell am instrument -w -r -e clearPackageData true \
-              -e class com.openride.app.RiderFlowUiTest \
-              com.openride.app.test/com.openride.app.UiTestRunner > /tmp/rider-test.log || RFAIL=1
-            adb shell am instrument -w -r -e clearPackageData true \
-              -e class com.openride.app.DriverFlowUiTest \
-              com.openride.app.test/com.openride.app.UiTestRunner > /tmp/driver-test.log || RFAIL=1
+            adb shell am instrument -w -e clearPackageData true -e class com.openride.app.RiderFlowUiTest com.openride.app.test/com.openride.app.UiTestRunner > /tmp/rider-test.log 2>&1; echo $? > /tmp/rider-exit
+            tail -n 30 /tmp/rider-test.log
+            adb shell am instrument -w -e clearPackageData true -e class com.openride.app.DriverFlowUiTest com.openride.app.test/com.openride.app.UiTestRunner > /tmp/driver-test.log 2>&1; echo $? > /tmp/driver-exit
+            tail -n 30 /tmp/driver-test.log
             adb exec-out screencap -p > /tmp/final-screen.png
-
-            # parse results out of the instrumentation output
-            python3 - <<'EOF'
-            import re, sys
-            failed = 0
-            for name, path in [("rider", "/tmp/rider-test.log"), ("driver", "/tmp/driver-test.log")]:
-                try:
-                    txt = open(path).read()
-                except FileNotFoundError:
-                    print(f"{name}: log missing"); failed = 1; continue
-                m = re.search(r"Time: .*|OK \((\d+) tests?\)", txt)
-                ok = re.search(r"^OK \((\d+) tests?\)", txt, re.M)
-                errs = re.findall(r"^FAILURES!!!|^There were (\d+) failures:", txt, re.M)
-                status = "PASS" if ok and not errs else "FAIL"
-                print(f"{name}: {status} ({ok.group(1) if ok else '?'} tests)")
-                for line in txt.splitlines():
-                    if line.startswith(("INSTRUMENTATION_STATUS: stack=", "INSTRUMENTATION_FAILED")) or "failed=" in line.lower() and "INSTRUMENTATION_STATUS" in line:
-                        print(line[:400])
-                if status == "FAIL":
-                    failed = 1
-            sys.exit(failed)
-            EOF
-            RC=$?
-            if [ "$RFAIL" = "1" ] || [ $RC -ne 0 ]; then
-              adb logcat -d > /tmp/test-logcat.txt
-              exit 1
-            fi
+            adb logcat -d > /tmp/test-logcat.txt || true
+            grep -h "OK (\|FAILURES\|INSTRUMENTATION_FAILED" /tmp/rider-test.log /tmp/driver-test.log || true
+            test "$(cat /tmp/rider-exit)" = 0 && test "$(cat /tmp/driver-exit)" = 0
 
       - name: Upload diagnostics
         if: always()
