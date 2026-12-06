@@ -70,6 +70,28 @@ jobs:
             android/OpenRide-demo.apk
           retention-days: 30
 
+      # Publish the user-installable APK as a GitHub release so it has a
+      # stable public download URL (releases are public even on private repos
+      # for collaborators; on public repos for everyone).
+      - name: Publish APK to GitHub release
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="demo-latest"
+          NOW=$(date -u +"%Y-%m-%d %H:%M UTC")
+          COMMIT=$(git rev-parse --short HEAD)
+          # delete any existing demo-latest release + tag, then recreate fresh
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" android/OpenRide-demo.apk \
+            --title "OpenRide demo APK (auto-built)" \
+            --notes "Auto-built from main @ $COMMIT on $NOW.
+
+          Install: download OpenRide-demo.apk below, allow 'install from unknown sources' on your phone, then open it. The app finds the live demo backend automatically.
+
+          Admin dashboard and backend info: see README." \
+            --latest
+
       - name: Unit test report
         if: failure()
         uses: actions/upload-artifact@v4
