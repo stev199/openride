@@ -1,0 +1,13 @@
+{
+  "name": "OpenRide Demo Backend",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:24",
+  "forwardPorts": [3000],
+  "portsAttributes": {
+    "3000": {
+      "label": "OpenRide API",
+      "onAutoForward": "notify"
+    }
+  },
+  "onCreateCommand": "bash .devcontainer/start-backend.sh",
+  "postStartCommand": "bash .devcontainer/start-backend.sh"
+}
