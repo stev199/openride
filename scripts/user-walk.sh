@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# User-journey walk of the OpenRide app on the CI emulator (v3).
-# v3 fixes: BACK (keyevent 4) closes the soft keyboard — ESC did not;
+# User-journey walk of the OpenRide app on the CI emulator (v5).
+# v5 fixes: XML-unescape text matching ("Add car & start" was "Add car &amp; start"),
+# go_home() presses BACK until home before tapping bottom-nav tabs,
+# plus v3 fixes: BACK (keyevent 4) closes the soft keyboard — ESC did not;
 # tap_text SCROLLS to bring off-screen elements into view (640px screen
 # with a focused field pushes buttons below the fold);
 # OTP is fetched from the DEV_MODE backend when not auto-filled.
@@ -32,14 +34,15 @@ PY
 find_text_center() { # $1 = exact text; echoes "x y" (dumps first)
   dump_ui
   python3 - "$1" <<'PY'
-import re, sys
-want = sys.argv[1]
+import re, sys, html
+want = html.unescape(sys.argv[1])
 xml = open('/tmp/ui.xml', encoding='utf-8', errors='replace').read()
 for m in re.finditer(r'<node[^>]*?/?>', xml):
     tag = m.group(0)
     tm = re.search(r'text="([^"]*)"', tag)
     dm = re.search(r'content-desc="([^"]*)"', tag)
-    txt = (tm.group(1) if tm else '') or (dm.group(1) if dm else '')
+    # uiautomator escapes & as &amp; — unescape before comparing
+    txt = html.unescape((tm.group(1) if tm else '') or (dm.group(1) if dm else ''))
     if txt == want:
         b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
         if b:
@@ -243,10 +246,22 @@ wait_text "Trip completed" 120
 snap "ride-completed"
 note "RIDE COMPLETED: $(page_text)"
 
+# after completion the app may auto-return home; Done only exists if still on the ride screen
 tap_text "Done" 3
 snap "back-home"
 
+# bottom-nav tabs only exist on the home screen — press BACK until home is visible
+go_home() {
+  for i in 1 2 3 4 5 6; do
+    if [ -n "$(find_text_center "Search destination")" ]; then return 0; fi
+    adb shell input keyevent 4
+    sleep 1
+  done
+  return 1
+}
+
 # activity
+go_home
 tap_text "Activity" 3
 snap "activity"
 wait_text "Rebook" 15
@@ -256,6 +271,7 @@ snap "receipt"
 note "AFTER RECEIPT: $(page_text)"
 
 # wallet
+go_home
 tap_text "Wallet" 3
 snap "wallet"
 wait_text "Recent activity" 15
@@ -279,6 +295,7 @@ adb shell input keyevent 4   # close dialog via back
 sleep 2
 
 # account
+go_home
 tap_text "Account" 3
 snap "account"
 wait_text "Saved places" 15
@@ -343,6 +360,7 @@ snap "restart-session"
 note "AFTER RESTART: $(page_text)"
 
 # logout
+go_home
 tap_text "Account" 3
 tap_text "Log out" 4
 snap "logged-out"

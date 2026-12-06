@@ -81,7 +81,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (tok != null) {
             Api.configure(BuildConfig.API_BASE, tok)
             token = tok
-            viewModelScope.launch { refreshAll() }
+            // restore driver mode flag from the persisted session immediately
+            isDriverMode = store.isDriver
+            viewModelScope.launch {
+                // re-fetch the profile first: refreshAll() does not load /me,
+                // without this the greeting shows "Good evening, " with no name
+                // after an app restart with a saved session
+                try {
+                    val me = withContext(Dispatchers.IO) { Api.me() }
+                    user = me.user
+                    isDriverMode = me.user.isDriver
+                } catch (_: Exception) { /* keep going with cached flags */ }
+                refreshAll()
+            }
         }
     }
 
